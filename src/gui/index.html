@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<title>vuln-scanner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #c9d1d9; --muted: #8b949e;
+    --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --crit: #f85149; --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: .75rem; }
+  header h1 { font-size: 1.1rem; margin: 0; }
+  header .tag { color: var(--muted); font-size: .85rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.5rem; }
+  .notice { background: #2d2100; border: 1px solid var(--warn); color: #ffd98c; padding: .6rem .9rem; border-radius: 6px; font-size: .85rem; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+  .panel h2 { margin: 0 0 1rem; font-size: .95rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .9rem; }
+  label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .3rem; }
+  input[type=text], input[type=number], select {
+    width: 100%; background: #0d1117; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: .45rem .6rem; font: inherit; font-family: var(--mono);
+  }
+  input[type=text]:focus, input[type=number]:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .check { display: flex; align-items: center; gap: .5rem; margin-bottom: 0; }
+  .check input { width: auto; }
+  .actions { display: flex; align-items: center; gap: 1rem; margin-top: 1.2rem; }
+  button { background: var(--accent); color: #04121f; border: none; border-radius: 6px; padding: .6rem 1.4rem;
+    font-weight: 600; cursor: pointer; font-size: .9rem; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button:hover:not(:disabled) { filter: brightness(1.1); }
+  .status { color: var(--muted); font-size: .85rem; }
+  .status.err { color: var(--crit); }
+  #results { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .host { font-family: var(--mono); }
+  .badge { display: inline-block; padding: .1rem .5rem; border-radius: 10px; font-size: .75rem; font-weight: 600; }
+  .badge.open { background: #0f3a1e; color: var(--ok); }
+  .finding { margin-top: .3rem; font-size: .8rem; }
+  .sev { font-weight: 700; }
+  .sev.Crítica, .sev.Alta { color: var(--crit); }
+  .sev.Média { color: var(--warn); }
+  .sev.Baixa { color: var(--muted); }
+  .summary { display: flex; gap: 1.5rem; font-size: .85rem; color: var(--muted); margin-bottom: .8rem; }
+  .summary b { color: var(--text); }
+  .warnings { font-size: .8rem; color: var(--warn); margin-bottom: .8rem; }
+  footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 2rem 0; }
+  code { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <h1>vuln-scanner</h1>
+  <span class="tag">interface web local</span>
+</header>
+<main>
+  <div class="notice">Use somente contra alvos que você tem autorização para testar. Esta página roda varreduras reais, como root, a partir desta máquina.</div>
+
+  <form class="panel" id="scan-form">
+    <h2>Alvo</h2>
+    <div class="grid">
+      <div style="grid-column: 1 / -1">
+        <label for="target">IP, hostname, CIDR, lista ou @arquivo</label>
+        <input type="text" id="target" name="target" placeholder="192.168.0.0/24" required>
+      </div>
+      <div>
+        <label for="ports">Portas TCP</label>
+        <input type="text" id="ports" name="ports" placeholder="22,80,443 (padrão: comuns)">
+      </div>
+      <div>
+        <label for="udp_ports">Portas UDP</label>
+        <input type="text" id="udp_ports" name="udp_ports" placeholder="53,123,161">
+      </div>
+      <div>
+        <label for="exclude_hosts">Excluir hosts</label>
+        <input type="text" id="exclude_hosts" name="exclude_hosts">
+      </div>
+      <div>
+        <label for="exclude_ports">Excluir portas</label>
+        <input type="text" id="exclude_ports" name="exclude_ports">
+      </div>
+    </div>
+
+    <h2 style="margin-top:1.4rem">Opções</h2>
+    <div class="grid">
+      <div>
+        <label for="discover_method">Descoberta de hosts</label>
+        <select id="discover_method" name="discover_method">
+          <option value="">Desligada (varre todos)</option>
+          <option value="ping">Ping (ICMP)</option>
+          <option value="arp">ARP (mesma rede local)</option>
+        </select>
+      </div>
+      <div>
+        <label for="concurrency">Concorrência</label>
+        <input type="number" id="concurrency" name="concurrency" min="1" max="2000" placeholder="200">
+      </div>
+      <div>
+        <label for="max_rate">Taxa máx. (tentativas/s, 0=sem limite)</label>
+        <input type="number" id="max_rate" name="max_rate" min="0" max="1000" placeholder="0">
+      </div>
+      <div>
+        <label for="connect_timeout_ms">Timeout de conexão (ms)</label>
+        <input type="number" id="connect_timeout_ms" name="connect_timeout_ms" min="1" placeholder="800">
+      </div>
+    </div>
+    <div class="grid" style="margin-top:.9rem">
+      <label class="check"><input type="checkbox" id="syn" name="syn"> SYN scan (meia-abertura, requer root)</label>
+      <label class="check"><input type="checkbox" id="no_tls" name="no_tls"> Não inspecionar TLS</label>
+      <label class="check"><input type="checkbox" id="no_os" name="no_os"> Não tentar adivinhar SO</label>
+      <label class="check"><input type="checkbox" id="online" name="online"> Consultar CVEs no NVD (online)</label>
+    </div>
+
+    <div class="actions">
+      <button type="submit" id="run-btn">Varrer</button>
+      <span class="status" id="status"></span>
+    </div>
+  </form>
+
+  <div class="panel" id="results">
+    <h2>Resultado</h2>
+    <div class="warnings" id="warnings"></div>
+    <div class="summary" id="summary"></div>
+    <table>
+      <thead><tr><th>Host</th><th>Porta</th><th>Serviço</th><th>Banner</th><th>Achados</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<footer>vuln-scanner &middot; use apenas em alvos autorizados</footer>
+
+<script>
+const form = document.getElementById('scan-form');
+const statusEl = document.getElementById('status');
+const runBtn = document.getElementById('run-btn');
+const resultsEl = document.getElementById('results');
+const rowsEl = document.getElementById('rows');
+const warningsEl = document.getElementById('warnings');
+const summaryEl = document.getElementById('summary');
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+form.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const data = new FormData(form);
+  const body = {
+    target: data.get('target'),
+    ports: data.get('ports') || null,
+    udp_ports: data.get('udp_ports') || null,
+    exclude_hosts: data.get('exclude_hosts') || null,
+    exclude_ports: data.get('exclude_ports') || null,
+    discover: !!data.get('discover_method'),
+    discover_method: data.get('discover_method') || null,
+    concurrency: data.get('concurrency') ? Number(data.get('concurrency')) : null,
+    max_rate: data.get('max_rate') ? Number(data.get('max_rate')) : null,
+    connect_timeout_ms: data.get('connect_timeout_ms') ? Number(data.get('connect_timeout_ms')) : null,
+    syn: !!data.get('syn'),
+    no_tls: !!data.get('no_tls'),
+    no_os: !!data.get('no_os'),
+    online: !!data.get('online'),
+  };
+
+  runBtn.disabled = true;
+  statusEl.className = 'status';
+  statusEl.textContent = 'Varrendo... isso pode levar alguns segundos.';
+  resultsEl.style.display = 'none';
+
+  try {
+    const res = await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      throw new Error(payload.error || `HTTP ${res.status}`);
+    }
+    render(payload);
+    statusEl.textContent = 'Concluído.';
+  } catch (e) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Erro: ' + e.message;
+  } finally {
+    runBtn.disabled = false;
+  }
+});
+
+function render(report) {
+  const ports = report.ports || [];
+  warningsEl.innerHTML = (report.warnings || []).map(w => '⚠ ' + esc(w)).join('<br>');
+  const totalFindings = ports.reduce((n, r) => n + (r.findings ? r.findings.length : 0), 0);
+  const stats = report.stats || {};
+  summaryEl.innerHTML = `<span><b>${ports.length}</b> porta(s) aberta(s)</span>
+    <span><b>${totalFindings}</b> achado(s)</span>
+    <span><b>${stats.closed ?? 0}</b> fechada(s)</span>
+    <span><b>${(stats.tcp_no_reply ?? 0) + (stats.udp_no_reply ?? 0)}</b> sem resposta</span>`;
+
+  rowsEl.innerHTML = ports.map(r => {
+    const findings = (r.findings || []).map(f =>
+      `<div class="finding"><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span> ${esc((f.cves || []).join(', '))} ${esc(f.note || '')}</div>`
+    ).join('');
+    const extra = [r.os_guess ? 'SO: ' + esc(r.os_guess) : '', r.tls_error ? 'TLS: ' + esc(r.tls_error) : ''].filter(Boolean).join(' · ');
+    return `<tr>
+      <td class="host">${esc(r.ip)}${r.hostname ? '<br><span style="color:var(--muted)">' + esc(r.hostname) + '</span>' : ''}</td>
+      <td>${esc(r.port)}/${esc((r.protocol || 'tcp').toLowerCase())}</td>
+      <td>${esc(r.service || '-')}</td>
+      <td><code>${esc(r.banner || '')}</code>${extra ? '<br><span style="color:var(--muted);font-size:.75rem">' + extra + '</span>' : ''}</td>
+      <td>${findings || '-'}</td>
+    </tr>`;
+  }).join('');
+  resultsEl.style.display = 'block';
+}
+</script>
+</body>
+</html>
