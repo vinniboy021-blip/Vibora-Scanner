@@ -156,7 +156,7 @@ async fn http<S: AsyncRead + AsyncWrite + Unpin>(
     // IPv6 literal precisa de colchetes no cabeçalho Host.
     let host = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
     let request = format!(
-        "HEAD / HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: vuln-scanner\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+        "HEAD / HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: vibora\r\nAccept: */*\r\nConnection: close\r\n\r\n"
     );
     let end_of_headers = |d: &[u8]| d.windows(4).any(|w| w == b"\r\n\r\n");
     parse_http(&exchange(stream, request.as_bytes(), wait, end_of_headers, &host, port).await)

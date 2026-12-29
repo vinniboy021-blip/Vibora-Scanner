@@ -1,6 +1,6 @@
-# vuln-scanner
+# Víbora
 
-Scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
+**Víbora** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
 correlação com CVEs conhecidas e uma interface web local opcional.
 
@@ -42,29 +42,29 @@ root ou `CAP_NET_RAW`.
 
 ```bash
 cargo build --release
-./target/release/vuln-scanner --help
+./target/release/vibora --help
 ```
 
 ## Uso pela linha de comando
 
 ```bash
 # Varredura simples nas portas mais comuns
-vuln-scanner 192.168.0.10
+vibora 192.168.0.10
 
 # Descoberta de hosts ativos antes de varrer, numa /24
-vuln-scanner 192.168.0.0/24 --discover -p 22,80,443
+vibora 192.168.0.0/24 --discover -p 22,80,443
 
 # Lista de alvos a partir de um arquivo, portas UDP, relatório em HTML salvo em arquivo
-vuln-scanner @alvos.txt --udp-ports 53,123,161 -f html -o relatorio.html
+vibora @alvos.txt --udp-ports 53,123,161 -f html -o relatorio.html
 
 # Intervalo de portas, taxa limitada e consulta de CVEs reais ao NVD
-vuln-scanner exemplo.lab -p 1-1024 --max-rate 50 --online
+vibora exemplo.lab -p 1-1024 --max-rate 50 --online
 
 # SYN scan (meia-abertura), mais rápido e discreto — requer root
-sudo vuln-scanner 10.0.0.0/24 --syn -p 1-1000
+sudo vibora 10.0.0.0/24 --syn -p 1-1000
 
 # Descoberta por ARP em vez de ping, só funciona na mesma rede local
-sudo vuln-scanner 10.0.0.0/24 --discover --discover-method arp
+sudo vibora 10.0.0.0/24 --discover --discover-method arp
 ```
 
 ### Principais flags
@@ -87,12 +87,12 @@ sudo vuln-scanner 10.0.0.0/24 --discover --discover-method arp
 | `-v, --verbose` | Mostra em stderr os bytes crus de cada probe |
 | `--gui` / `--gui-bind` | Sobe a interface web local em vez de rodar pela CLI |
 
-Rode `vuln-scanner --help` para a lista completa e os valores padrão.
+Rode `vibora --help` para a lista completa e os valores padrão.
 
 ## Interface web (GUI)
 
 ```bash
-vuln-scanner --gui
+vibora --gui
 # abra http://127.0.0.1:8787 no navegador
 ```
 

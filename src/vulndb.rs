@@ -111,7 +111,7 @@ impl Cache {
         let path = std::env::var_os("XDG_CACHE_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-            .map(|dir| dir.join("vuln-scanner").join("nvd_cache.json"));
+            .map(|dir| dir.join("vibora").join("nvd_cache.json"));
         let entries = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())

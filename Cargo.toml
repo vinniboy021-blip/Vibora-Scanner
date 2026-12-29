@@ -1,5 +1,5 @@
 [package]
-name = "vuln-scanner"
+name = "vibora"
 version = "0.6.0"
 edition = "2021"
 description = "Scanner de rede para pentest: descoberta de hosts, varredura de portas, identificação de serviços, TLS, CVEs por versão e GUI web local"
