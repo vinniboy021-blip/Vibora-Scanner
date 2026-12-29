@@ -1,6 +1,6 @@
-# Víbora
+# Víbora Scanner
 
-**Víbora** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
+**Víbora Scanner** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
 correlação com CVEs conhecidas e uma interface web local opcional.
 
