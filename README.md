@@ -1,4 +1,8 @@
-# Víbora Scanner
+# 🐍 Víbora Scanner
+
+[![Licença: MIT](https://img.shields.io/badge/licença-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-edition%202021-orange.svg)](Cargo.toml)
+[![Versão](https://img.shields.io/badge/versão-0.6.0-informational.svg)](CHANGELOG.md)
 
 **Víbora Scanner** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
@@ -9,6 +13,18 @@ correlação com CVEs conhecidas e uma interface web local opcional.
 > ou hosts sem autorização pode violar leis locais (no Brasil, entre outras normas, a Lei
 > 12.737/2012 e o Marco Civil da Internet). Esta ferramenta é fornecida para uso em
 > engajamentos de pentest autorizados, laboratórios próprios e competições de CTF.
+
+## Sumário
+
+- [Recursos](#recursos)
+- [Build](#build)
+- [Uso pela linha de comando](#uso-pela-linha-de-comando)
+- [Interface web (GUI)](#interface-web-gui)
+- [Arquitetura](#arquitetura)
+- [Limitações conhecidas](#limitações-conhecidas)
+- [Testes](#testes)
+- [Changelog](#changelog)
+- [Licença](#licença)
 
 ## Recursos
 
@@ -112,19 +128,19 @@ parâmetros da CLI (veja `src/gui.rs`) e devolve o relatório em JSON.
 
 ```
 src/
-├── main.rs        CLI (clap): parsing de argumentos e renderização do relatório
+├── main.rs         CLI (clap): parsing de argumentos e renderização do relatório
 ├── pipeline.rs     motor de varredura compartilhado entre CLI e GUI
 ├── gui.rs + gui/   servidor web (axum) e página única (HTML/CSS/JS embutidos)
 ├── scanner.rs      orquestração: connect scan, UDP, descoberta, concorrência/taxa
-├── synscan.rs       SYN scan via socket raw (IP_HDRINCL)
-├── arp.rs           descoberta por ARP via AF_PACKET (Linux)
-├── icmp.rs          ping raw + heurística de SO pelo TTL
-├── probes.rs         conversa de aplicação por serviço (HTTP, SSH, SMB, SNMP, RDP, ...)
-├── tls_probe.rs      handshake TLS e inspeção de certificado
-├── fingerprints.rs   identificação de produto/versão e base de regras de CVE
-├── vulndb.rs         cliente do NVD com cache em disco
-├── targets.rs        resolução de alvos (IP/CIDR/lista/arquivo) e exclusões
-└── report.rs         renderização em texto/JSON/Markdown/HTML
+├── synscan.rs      SYN scan via socket raw (IP_HDRINCL)
+├── arp.rs          descoberta por ARP via AF_PACKET (Linux)
+├── icmp.rs         ping raw + heurística de SO pelo TTL
+├── probes.rs       conversa de aplicação por serviço (HTTP, SSH, SMB, SNMP, RDP, ...)
+├── tls_probe.rs    handshake TLS e inspeção de certificado
+├── fingerprints.rs identificação de produto/versão e base de regras de CVE
+├── vulndb.rs       cliente do NVD com cache em disco
+├── targets.rs      resolução de alvos (IP/CIDR/lista/arquivo) e exclusões
+└── report.rs       renderização em texto/JSON/Markdown/HTML
 ```
 
 ## Limitações conhecidas
@@ -147,3 +163,11 @@ src/
 cargo test --release
 cargo clippy --release
 ```
+
+## Changelog
+
+Veja [CHANGELOG.md](CHANGELOG.md) para o histórico de versões.
+
+## Licença
+
+[MIT](LICENSE).
