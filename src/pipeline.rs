@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::scanner::{self, DiscoverKind, Pacer, Report, ScanConfig};
 use crate::synscan::SynScanner;
-use crate::{fingerprints, targets, vulndb};
+use crate::{fingerprints, intel, targets, vulndb};
 
 /// Portas TCP usadas quando nenhuma é informada.
 pub const TOP_PORTS: &[u16] = &[
@@ -37,6 +37,11 @@ pub struct ScanOptions {
     pub no_os: bool,
     pub online: bool,
     pub nvd_url: String,
+    /// Consulta o Shodan sobre cada host com alguma porta identificada (requer
+    /// `SHODAN_API_KEY` no ambiente).
+    pub shodan: bool,
+    /// Consulta a reputação de cada host no VirusTotal (requer `VIRUSTOTAL_API_KEY`).
+    pub virustotal: bool,
 }
 
 impl Default for ScanOptions {
@@ -61,7 +66,76 @@ impl Default for ScanOptions {
             no_os: false,
             online: false,
             nvd_url: vulndb::NVD_URL.to_string(),
+            shodan: false,
+            virustotal: false,
         }
+    }
+}
+
+/// Mesmas opções de `ScanOptions`, mas todas opcionais: formato aceito tanto por
+/// `POST /api/scan` na GUI quanto por um arquivo `--config` na CLI, onde campos ausentes
+/// caem no padrão de `ScanOptions::default()`.
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub struct PartialScanOptions {
+    pub target: Option<String>,
+    pub ports: Option<String>,
+    pub udp_ports: Option<String>,
+    pub exclude_hosts: Option<String>,
+    pub exclude_ports: Option<String>,
+    pub discover: bool,
+    pub discover_method: Option<DiscoverKind>,
+    pub max_hosts: Option<u32>,
+    pub syn: bool,
+    pub rules_file: Option<String>,
+    pub concurrency: Option<u16>,
+    pub max_rate: Option<u32>,
+    pub connect_timeout_ms: Option<u64>,
+    pub read_timeout_ms: Option<u64>,
+    pub retries: Option<u32>,
+    pub no_tls: bool,
+    pub no_os: bool,
+    pub online: bool,
+    pub nvd_url: Option<String>,
+    pub shodan: bool,
+    pub virustotal: bool,
+}
+
+impl PartialScanOptions {
+    /// Monta um `ScanOptions` completo, usando `target_fallback` quando o próprio
+    /// `PartialScanOptions` não trouxer um alvo (ex.: a CLI ainda aceita o alvo como
+    /// argumento posicional mesmo usando `--config` para o resto).
+    pub fn into_options(self, target_fallback: Option<String>) -> Result<ScanOptions, String> {
+        let defaults = ScanOptions::default();
+        let target = self
+            .target
+            .or(target_fallback)
+            .ok_or("informe um alvo, ou use --gui para a interface web")?;
+        Ok(ScanOptions {
+            target,
+            ports: self.ports,
+            udp_ports: self.udp_ports,
+            exclude_hosts: self.exclude_hosts,
+            exclude_ports: self.exclude_ports,
+            discover: self.discover,
+            discover_method: self.discover_method.unwrap_or(defaults.discover_method),
+            max_hosts: self.max_hosts.unwrap_or(defaults.max_hosts),
+            syn: self.syn,
+            rules_file: self.rules_file,
+            concurrency: self.concurrency.unwrap_or(defaults.concurrency),
+            max_rate: self.max_rate.unwrap_or(defaults.max_rate),
+            connect_timeout_ms: self
+                .connect_timeout_ms
+                .unwrap_or(defaults.connect_timeout_ms),
+            read_timeout_ms: self.read_timeout_ms.unwrap_or(defaults.read_timeout_ms),
+            retries: self.retries.unwrap_or(defaults.retries),
+            no_tls: self.no_tls,
+            no_os: self.no_os,
+            online: self.online,
+            nvd_url: self.nvd_url.unwrap_or(defaults.nvd_url),
+            shodan: self.shodan,
+            virustotal: self.virustotal,
+        })
     }
 }
 
@@ -77,7 +151,11 @@ pub fn parse_ports(spec: &str) -> Result<Vec<u16>, String> {
             (Ok(start), Ok(end)) if start >= 1 && start <= end => {
                 ports.extend((start..=end).filter(|p| seen.insert(*p)));
             }
-            _ => return Err(format!("porta ou intervalo inválido: '{part}' (use 1 a 65535)")),
+            _ => {
+                return Err(format!(
+                    "porta ou intervalo inválido: '{part}' (use 1 a 65535)"
+                ))
+            }
         }
     }
     Ok(ports)
@@ -97,7 +175,9 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
         udp_ports.retain(|p| !excluded.contains(p));
     }
     if tcp_ports.is_empty() && udp_ports.is_empty() {
-        return Err("nenhuma porta informada (ou todas foram removidas por --exclude-ports)".into());
+        return Err(
+            "nenhuma porta informada (ou todas foram removidas por --exclude-ports)".into(),
+        );
     }
 
     let mut warnings = Vec::new();
@@ -109,10 +189,15 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
         }
         None => HashSet::new(),
     };
-    let (mut hosts, target_warnings) = targets::resolve_targets(&opts.target, opts.max_hosts as usize, &exclude)?;
+    let (mut hosts, target_warnings) =
+        targets::resolve_targets(&opts.target, opts.max_hosts as usize, &exclude)?;
     warnings.extend(target_warnings);
     if hosts.is_empty() {
-        return Err(format!("nenhum alvo válido em '{}' {}", opts.target, warnings.join("; ")));
+        return Err(format!(
+            "nenhum alvo válido em '{}' {}",
+            opts.target,
+            warnings.join("; ")
+        ));
     }
 
     let custom_rules = match &opts.rules_file {
@@ -143,7 +228,11 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
     };
 
     if opts.discover {
-        on_progress(&format!("Procurando hosts ativos entre {} (método: {:?})...", hosts.len(), opts.discover_method));
+        on_progress(&format!(
+            "Procurando hosts ativos entre {} (método: {:?})...",
+            hosts.len(),
+            opts.discover_method
+        ));
         let (alive, notes) = match opts.discover_method {
             DiscoverKind::Ping => scanner::discover(hosts, &cfg).await,
             DiscoverKind::Arp => scanner::discover_arp(hosts, &cfg).await,
@@ -170,7 +259,35 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
         nvd.persist();
     }
 
+    if opts.shodan || opts.virustotal {
+        on_progress("Consultando Shodan/VirusTotal sobre os hosts encontrados...");
+        fill_host_intel(&mut report, opts.shodan, opts.virustotal).await?;
+    }
+
     Ok(report)
+}
+
+/// Enriquece o relatório com Shodan/VirusTotal para cada IP distinto que apareceu em
+/// `report.ports` (hosts sem nenhuma porta registrada, nem fechada, não são consultados:
+/// a varredura não tem nada a dizer sobre eles).
+async fn fill_host_intel(
+    report: &mut Report,
+    want_shodan: bool,
+    want_vt: bool,
+) -> Result<(), String> {
+    let mut ips: Vec<String> = report.ports.iter().map(|r| r.ip.to_string()).collect();
+    ips.sort();
+    ips.dedup();
+    if ips.is_empty() {
+        return Ok(());
+    }
+    let client = intel::IntelClient::new()?;
+    let mut host_intel = Vec::with_capacity(ips.len());
+    for ip in ips {
+        host_intel.push(client.lookup_host(&ip, want_shodan, want_vt).await);
+    }
+    report.host_intel = host_intel;
+    Ok(())
 }
 
 #[cfg(test)]

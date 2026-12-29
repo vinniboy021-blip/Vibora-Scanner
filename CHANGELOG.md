@@ -2,6 +2,46 @@
 
 Todas as mudanças notáveis do projeto, por versão. Datas no formato AAAA-MM-DD.
 
+## [0.8.0]
+
+### Adicionado
+- `--shodan` e `--virustotal`: enriquecem o relatório com o que já se sabia publicamente
+  sobre cada host encontrado (Shodan: portas/CVEs já indexadas, organização, SO; VirusTotal:
+  reputação do IP). Chaves só pelo ambiente (`SHODAN_API_KEY`, `VIRUSTOTAL_API_KEY`), nunca
+  por flag, como o `NVD_API_KEY` já existente.
+
+### Não incluído (do pedido original de integrar sete "servidores MCP")
+- **CVE**: já coberto pela consulta real ao NVD (`--online`, `vulndb.rs`); nada a acrescentar.
+- **Semgrep**: é análise estática de código-fonte — não há alvo de rede a que se aplique
+  num scanner como este.
+- **Burp (REST API)** e **Metasploit (RPC)**: pedem uma instância própria rodando e
+  acessível (Burp com a API ligada, `msfrpcd`); nenhuma estava disponível para implementar
+  e validar de verdade neste ambiente.
+- **Kali**: não é uma API, é um conjunto de ferramentas de linha de comando (nmap, nikto,
+  ...) — chamá-las duplicaria o que o próprio Víbora já faz.
+- Os motivos completos, e os testes feitos para Shodan/VirusTotal (contra um servidor local
+  simulando as respostas reais, já que os hosts de ambos não estão liberados na rede deste
+  ambiente de desenvolvimento), estão comentados no topo de `src/intel.rs`.
+
+## [0.7.0]
+
+### Adicionado
+- `--config arquivo.toml`: roda uma varredura a partir de um arquivo TOML em vez de flags
+  (mesmas opções, em `snake_case`); o alvo posicional, se dado, sobrepõe o do arquivo.
+- `--completions <shell>`: imprime um script de autocompleção (bash/zsh/fish/powershell/elvish).
+- GUI: a tabela de resultados agora mostra também os detalhes de TLS (protocolo, CN,
+  expirado/autoassinado) e as CVEs reais do NVD quando `--online` está ligado; botões para
+  baixar o relatório em HTML, JSON ou Markdown direto da página.
+- Integração contínua (GitHub Actions): `cargo fmt --check`, `cargo clippy -D warnings`
+  (com e sem a feature `gui`), `cargo build`/`cargo test` e `cargo audit` a cada push/PR.
+
+### Mudado
+- A GUI (axum e dependências) agora é uma *feature* opcional (`gui`, ligada por padrão).
+  `cargo build --no-default-features` gera um binário só de CLI, menor e mais rápido de
+  compilar.
+- Todo o código-fonte passou por `cargo fmt` (estilo padrão do rustfmt), sem mudança de
+  comportamento.
+
 ## [0.6.0]
 
 ### Adicionado

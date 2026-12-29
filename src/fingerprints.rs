@@ -22,7 +22,12 @@ pub struct Finding {
 impl Finding {
     /// Cria um achado baseado em comportamento observado diretamente no alvo.
     pub fn observed(severity: &'static str, note: &str) -> Self {
-        Finding { cves: Vec::new(), severity, note: note.to_string(), basis: "observado" }
+        Finding {
+            cves: Vec::new(),
+            severity,
+            note: note.to_string(),
+            basis: "observado",
+        }
     }
 }
 
@@ -35,18 +40,58 @@ struct Product {
 }
 
 const PRODUCTS: &[Product] = &[
-    Product { name: "OpenSSH", cpe: "openbsd:openssh", pattern: r"OpenSSH_(\d+\.\d+)" },
-    Product { name: "vsftpd", cpe: "vsftpd_project:vsftpd", pattern: r"(?i)vsftpd (\d+\.\d+\.\d+)" },
+    Product {
+        name: "OpenSSH",
+        cpe: "openbsd:openssh",
+        pattern: r"OpenSSH_(\d+\.\d+)",
+    },
+    Product {
+        name: "vsftpd",
+        cpe: "vsftpd_project:vsftpd",
+        pattern: r"(?i)vsftpd (\d+\.\d+\.\d+)",
+    },
     // A letra final faz parte da versão no ProFTPD (1.3.3b é anterior a 1.3.3c).
-    Product { name: "ProFTPD", cpe: "proftpd:proftpd", pattern: r"ProFTPD (\d+\.\d+\.\d+(?:[a-z]\b)?)" },
-    Product { name: "Apache httpd", cpe: "apache:http_server", pattern: r"Apache/(\d+\.\d+\.\d+)" },
-    Product { name: "nginx", cpe: "f5:nginx", pattern: r"nginx/(\d+\.\d+\.\d+)" },
-    Product { name: "IIS", cpe: "microsoft:internet_information_services", pattern: r"Microsoft-IIS/(\d+\.\d+)" },
-    Product { name: "Exim", cpe: "exim:exim", pattern: r"Exim (\d+\.\d+)" },
+    Product {
+        name: "ProFTPD",
+        cpe: "proftpd:proftpd",
+        pattern: r"ProFTPD (\d+\.\d+\.\d+(?:[a-z]\b)?)",
+    },
+    Product {
+        name: "Apache httpd",
+        cpe: "apache:http_server",
+        pattern: r"Apache/(\d+\.\d+\.\d+)",
+    },
+    Product {
+        name: "nginx",
+        cpe: "f5:nginx",
+        pattern: r"nginx/(\d+\.\d+\.\d+)",
+    },
+    Product {
+        name: "IIS",
+        cpe: "microsoft:internet_information_services",
+        pattern: r"Microsoft-IIS/(\d+\.\d+)",
+    },
+    Product {
+        name: "Exim",
+        cpe: "exim:exim",
+        pattern: r"Exim (\d+\.\d+)",
+    },
     // Os três abaixo casam com o banner montado em probes.rs a partir do protocolo binário/INFO.
-    Product { name: "MySQL", cpe: "oracle:mysql", pattern: r"^MySQL (\d+\.\d+\.\d+)" },
-    Product { name: "MariaDB", cpe: "mariadb:mariadb", pattern: r"^MariaDB (\d+\.\d+\.\d+)" },
-    Product { name: "Redis", cpe: "redis:redis", pattern: r"^redis_version:(\d+\.\d+\.\d+)" },
+    Product {
+        name: "MySQL",
+        cpe: "oracle:mysql",
+        pattern: r"^MySQL (\d+\.\d+\.\d+)",
+    },
+    Product {
+        name: "MariaDB",
+        cpe: "mariadb:mariadb",
+        pattern: r"^MariaDB (\d+\.\d+\.\d+)",
+    },
+    Product {
+        name: "Redis",
+        cpe: "redis:redis",
+        pattern: r"^redis_version:(\d+\.\d+\.\d+)",
+    },
 ];
 
 /// CVE que afeta `product` quando min <= versão < fixed.
@@ -68,35 +113,210 @@ const fn rule(
     severity: &'static str,
     note: &'static str,
 ) -> VulnRule {
-    VulnRule { product, min, fixed, cve, severity, note }
+    VulnRule {
+        product,
+        min,
+        fixed,
+        cve,
+        severity,
+        note,
+    }
 }
 
 // Base reduzida e escrita à mão: ausência de achado NÃO significa ausência de falha.
 const RULES: &[VulnRule] = &[
-    rule("OpenSSH", "0", "7.8", "CVE-2018-15473", "Média", "Enumeração de usuários válidos."),
-    rule("OpenSSH", "8.5", "9.8", "CVE-2024-6387", "Alta", "regreSSHion: condição de corrida com possível RCE em Linux/glibc."),
-    rule("vsftpd", "2.3.4", "2.3.5", "CVE-2011-2523", "Crítica", "Backdoor no pacote distribuído em 2011 (nem toda cópia da 2.3.4 o contém)."),
-    rule("ProFTPD", "1.3.2", "1.3.3c", "CVE-2010-4221", "Crítica", "Estouro de pilha no tratamento de Telnet IAC, com RCE."),
-    rule("ProFTPD", "1.3.5", "1.3.5a", "CVE-2015-3306", "Crítica", "mod_copy permite copiar arquivos sem autenticação (se o módulo estiver ativo)."),
-    rule("Apache httpd", "1.3.0", "2.0.65", "CVE-2011-3192", "Alta", "Negação de serviço via cabeçalho Range."),
-    rule("Apache httpd", "2.2.0", "2.2.20", "CVE-2011-3192", "Alta", "Negação de serviço via cabeçalho Range."),
-    rule("Apache httpd", "2.2.0", "2.2.22", "CVE-2012-0053", "Média", "Página de erro 400 expõe cookies HttpOnly."),
-    rule("Apache httpd", "2.4.0", "2.4.49", "CVE-2021-40438", "Crítica", "SSRF via mod_proxy (se o módulo estiver ativo)."),
-    rule("Apache httpd", "2.4.49", "2.4.50", "CVE-2021-41773", "Alta", "Path traversal; vira RCE com mod_cgi e acesso liberado."),
-    rule("Apache httpd", "2.4.49", "2.4.51", "CVE-2021-42013", "Crítica", "Path traversal/RCE; correção incompleta do CVE-2021-41773."),
-    rule("nginx", "0.5.6", "1.12.1", "CVE-2017-7529", "Alta", "Integer overflow no filtro Range expõe memória do cache."),
-    rule("nginx", "1.13.0", "1.13.3", "CVE-2017-7529", "Alta", "Integer overflow no filtro Range expõe memória do cache."),
-    rule("nginx", "0.6.18", "1.20.1", "CVE-2021-23017", "Alta", "Escrita fora dos limites no resolver DNS (se 'resolver' estiver em uso)."),
-    rule("IIS", "6.0", "6.1", "CVE-2017-7269", "Crítica", "Estouro de buffer no WebDAV, com RCE (se WebDAV estiver ativo)."),
-    rule("Exim", "4.87", "4.92", "CVE-2019-10149", "Crítica", "Execução de comandos via endereço de destinatário."),
-    rule("MySQL", "5.1.0", "5.1.63", "CVE-2012-2122", "Média", "Bypass de autenticação por tentativas repetidas (só em alguns builds)."),
-    rule("MySQL", "5.5.0", "5.5.24", "CVE-2012-2122", "Média", "Bypass de autenticação por tentativas repetidas (só em alguns builds)."),
-    rule("MySQL", "5.6.0", "5.6.6", "CVE-2012-2122", "Média", "Bypass de autenticação por tentativas repetidas (só em alguns builds)."),
-    rule("Redis", "0", "6.2.20", "CVE-2025-49844", "Crítica", "RediShell: use-after-free em Lua, com RCE para quem executa scripts."),
-    rule("Redis", "7.0.0", "7.2.11", "CVE-2025-49844", "Crítica", "RediShell: use-after-free em Lua, com RCE para quem executa scripts."),
-    rule("Redis", "7.4.0", "7.4.6", "CVE-2025-49844", "Crítica", "RediShell: use-after-free em Lua, com RCE para quem executa scripts."),
-    rule("Redis", "8.0.0", "8.0.4", "CVE-2025-49844", "Crítica", "RediShell: use-after-free em Lua, com RCE para quem executa scripts."),
-    rule("Redis", "8.2.0", "8.2.2", "CVE-2025-49844", "Crítica", "RediShell: use-after-free em Lua, com RCE para quem executa scripts."),
+    rule(
+        "OpenSSH",
+        "0",
+        "7.8",
+        "CVE-2018-15473",
+        "Média",
+        "Enumeração de usuários válidos.",
+    ),
+    rule(
+        "OpenSSH",
+        "8.5",
+        "9.8",
+        "CVE-2024-6387",
+        "Alta",
+        "regreSSHion: condição de corrida com possível RCE em Linux/glibc.",
+    ),
+    rule(
+        "vsftpd",
+        "2.3.4",
+        "2.3.5",
+        "CVE-2011-2523",
+        "Crítica",
+        "Backdoor no pacote distribuído em 2011 (nem toda cópia da 2.3.4 o contém).",
+    ),
+    rule(
+        "ProFTPD",
+        "1.3.2",
+        "1.3.3c",
+        "CVE-2010-4221",
+        "Crítica",
+        "Estouro de pilha no tratamento de Telnet IAC, com RCE.",
+    ),
+    rule(
+        "ProFTPD",
+        "1.3.5",
+        "1.3.5a",
+        "CVE-2015-3306",
+        "Crítica",
+        "mod_copy permite copiar arquivos sem autenticação (se o módulo estiver ativo).",
+    ),
+    rule(
+        "Apache httpd",
+        "1.3.0",
+        "2.0.65",
+        "CVE-2011-3192",
+        "Alta",
+        "Negação de serviço via cabeçalho Range.",
+    ),
+    rule(
+        "Apache httpd",
+        "2.2.0",
+        "2.2.20",
+        "CVE-2011-3192",
+        "Alta",
+        "Negação de serviço via cabeçalho Range.",
+    ),
+    rule(
+        "Apache httpd",
+        "2.2.0",
+        "2.2.22",
+        "CVE-2012-0053",
+        "Média",
+        "Página de erro 400 expõe cookies HttpOnly.",
+    ),
+    rule(
+        "Apache httpd",
+        "2.4.0",
+        "2.4.49",
+        "CVE-2021-40438",
+        "Crítica",
+        "SSRF via mod_proxy (se o módulo estiver ativo).",
+    ),
+    rule(
+        "Apache httpd",
+        "2.4.49",
+        "2.4.50",
+        "CVE-2021-41773",
+        "Alta",
+        "Path traversal; vira RCE com mod_cgi e acesso liberado.",
+    ),
+    rule(
+        "Apache httpd",
+        "2.4.49",
+        "2.4.51",
+        "CVE-2021-42013",
+        "Crítica",
+        "Path traversal/RCE; correção incompleta do CVE-2021-41773.",
+    ),
+    rule(
+        "nginx",
+        "0.5.6",
+        "1.12.1",
+        "CVE-2017-7529",
+        "Alta",
+        "Integer overflow no filtro Range expõe memória do cache.",
+    ),
+    rule(
+        "nginx",
+        "1.13.0",
+        "1.13.3",
+        "CVE-2017-7529",
+        "Alta",
+        "Integer overflow no filtro Range expõe memória do cache.",
+    ),
+    rule(
+        "nginx",
+        "0.6.18",
+        "1.20.1",
+        "CVE-2021-23017",
+        "Alta",
+        "Escrita fora dos limites no resolver DNS (se 'resolver' estiver em uso).",
+    ),
+    rule(
+        "IIS",
+        "6.0",
+        "6.1",
+        "CVE-2017-7269",
+        "Crítica",
+        "Estouro de buffer no WebDAV, com RCE (se WebDAV estiver ativo).",
+    ),
+    rule(
+        "Exim",
+        "4.87",
+        "4.92",
+        "CVE-2019-10149",
+        "Crítica",
+        "Execução de comandos via endereço de destinatário.",
+    ),
+    rule(
+        "MySQL",
+        "5.1.0",
+        "5.1.63",
+        "CVE-2012-2122",
+        "Média",
+        "Bypass de autenticação por tentativas repetidas (só em alguns builds).",
+    ),
+    rule(
+        "MySQL",
+        "5.5.0",
+        "5.5.24",
+        "CVE-2012-2122",
+        "Média",
+        "Bypass de autenticação por tentativas repetidas (só em alguns builds).",
+    ),
+    rule(
+        "MySQL",
+        "5.6.0",
+        "5.6.6",
+        "CVE-2012-2122",
+        "Média",
+        "Bypass de autenticação por tentativas repetidas (só em alguns builds).",
+    ),
+    rule(
+        "Redis",
+        "0",
+        "6.2.20",
+        "CVE-2025-49844",
+        "Crítica",
+        "RediShell: use-after-free em Lua, com RCE para quem executa scripts.",
+    ),
+    rule(
+        "Redis",
+        "7.0.0",
+        "7.2.11",
+        "CVE-2025-49844",
+        "Crítica",
+        "RediShell: use-after-free em Lua, com RCE para quem executa scripts.",
+    ),
+    rule(
+        "Redis",
+        "7.4.0",
+        "7.4.6",
+        "CVE-2025-49844",
+        "Crítica",
+        "RediShell: use-after-free em Lua, com RCE para quem executa scripts.",
+    ),
+    rule(
+        "Redis",
+        "8.0.0",
+        "8.0.4",
+        "CVE-2025-49844",
+        "Crítica",
+        "RediShell: use-after-free em Lua, com RCE para quem executa scripts.",
+    ),
+    rule(
+        "Redis",
+        "8.2.0",
+        "8.2.2",
+        "CVE-2025-49844",
+        "Crítica",
+        "RediShell: use-after-free em Lua, com RCE para quem executa scripts.",
+    ),
 ];
 
 /// Converte "1.3.3c" em [1, 3, 3, 3]: cada número vira um componente e a letra
@@ -170,8 +390,10 @@ pub struct CustomRule {
 /// O campo `product` deve bater com o nome usado em PRODUCTS (ex.: "Apache httpd", "nginx",
 /// "OpenSSH", "MySQL", "MariaDB", "Redis", "vsftpd", "ProFTPD", "IIS", "Exim").
 pub fn load_custom_rules(path: &str) -> Result<Vec<CustomRule>, String> {
-    let content = std::fs::read_to_string(path).map_err(|e| format!("não foi possível ler '{path}': {e}"))?;
-    serde_json::from_str(&content).map_err(|e| format!("'{path}' não é uma lista de regras válida: {e}"))
+    let content =
+        std::fs::read_to_string(path).map_err(|e| format!("não foi possível ler '{path}': {e}"))?;
+    serde_json::from_str(&content)
+        .map_err(|e| format!("'{path}' não é uma lista de regras válida: {e}"))
 }
 
 /// A gravidade de uma CustomRule é texto livre; valida contra os quatro níveis conhecidos
@@ -189,19 +411,36 @@ fn validated_severity(severity: &str) -> &'static str {
 /// externas fornecidas via --rules-file (vazio quando a opção não foi usada).
 pub fn known_vulns(id: &Identified, custom: &[CustomRule]) -> Vec<Finding> {
     let builtin = RULES.iter().filter(|r| r.product == id.name).map(|r| {
-        (r.min.to_string(), r.fixed.to_string(), r.cve.to_string(), r.severity, r.note.to_string())
+        (
+            r.min.to_string(),
+            r.fixed.to_string(),
+            r.cve.to_string(),
+            r.severity,
+            r.note.to_string(),
+        )
     });
-    let extra = custom
-        .iter()
-        .filter(|r| r.product == id.name)
-        .map(|r| (r.min.clone(), r.fixed.clone(), r.cve.clone(), validated_severity(&r.severity), r.note.clone()));
+    let extra = custom.iter().filter(|r| r.product == id.name).map(|r| {
+        (
+            r.min.clone(),
+            r.fixed.clone(),
+            r.cve.clone(),
+            validated_severity(&r.severity),
+            r.note.clone(),
+        )
+    });
 
     builtin
         .chain(extra)
         .filter(|(min, fixed, ..)| {
-            compare_versions(&id.version, min) != Ordering::Less && compare_versions(&id.version, fixed) == Ordering::Less
+            compare_versions(&id.version, min) != Ordering::Less
+                && compare_versions(&id.version, fixed) == Ordering::Less
         })
-        .map(|(_, _, cve, severity, note)| Finding { cves: vec![cve], severity, note, basis: "versão anunciada" })
+        .map(|(_, _, cve, severity, note)| Finding {
+            cves: vec![cve],
+            severity,
+            note,
+            basis: "versão anunciada",
+        })
         .collect()
 }
 
@@ -251,7 +490,12 @@ mod tests {
     /// Atalho: CVEs que a base local atribui a um banner.
     fn cves(banner: &str) -> Vec<String> {
         identify(banner)
-            .map(|id| known_vulns(&id, &[]).into_iter().flat_map(|f| f.cves).collect())
+            .map(|id| {
+                known_vulns(&id, &[])
+                    .into_iter()
+                    .flat_map(|f| f.cves)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -275,7 +519,10 @@ mod tests {
     #[test]
     fn versao_com_sufixo_de_distro_nao_e_capturada_no_sufixo() {
         // O "-1ubuntu1" não deve virar parte da versão comparada.
-        assert_eq!(cves("Server: Apache/2.4.49-1ubuntu1"), ["CVE-2021-41773", "CVE-2021-42013"]);
+        assert_eq!(
+            cves("Server: Apache/2.4.49-1ubuntu1"),
+            ["CVE-2021-41773", "CVE-2021-42013"]
+        );
     }
 
     #[test]
@@ -306,7 +553,10 @@ mod tests {
 
     #[test]
     fn apache_2_4_49_50_e_51() {
-        assert_eq!(cves("Server: Apache/2.4.49 (Unix)"), ["CVE-2021-41773", "CVE-2021-42013"]);
+        assert_eq!(
+            cves("Server: Apache/2.4.49 (Unix)"),
+            ["CVE-2021-41773", "CVE-2021-42013"]
+        );
         assert_eq!(cves("Server: Apache/2.4.50"), ["CVE-2021-42013"]);
         assert!(cves("Server: Apache/2.4.51").is_empty());
     }

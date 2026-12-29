@@ -1,11 +1,13 @@
 // Linha de comando: interpreta os argumentos, coordena as etapas e entrega o relatório.
 // Mensagens de progresso vão para stderr; em stdout sai somente o relatório, para que
-// `vuln-scanner ... -f json | jq` funcione.
+// `vibora ... -f json | jq` funcione.
 
 mod arp;
 mod fingerprints;
+#[cfg(feature = "gui")]
 mod gui;
 mod icmp;
+mod intel;
 mod pipeline;
 mod probes;
 mod report;
@@ -17,7 +19,8 @@ mod vulndb;
 
 use std::process::ExitCode;
 
-use clap::{value_parser, Parser, ValueEnum};
+use clap::{value_parser, CommandFactory, Parser, ValueEnum};
+use clap_complete::Shell;
 use colored::Colorize;
 
 use scanner::DiscoverKind;
@@ -30,26 +33,38 @@ use scanner::DiscoverKind;
     version,
     about,
     after_help = "Exemplos:\n  \
-        vuln-scanner 192.168.0.10\n  \
-        vuln-scanner 192.168.0.0/24 --discover -p 22,80,443\n  \
-        vuln-scanner @alvos.txt --udp-ports 53,123,161 -f html -o relatorio.html\n  \
-        vuln-scanner exemplo.lab -p 1-1024 --max-rate 50 --online"
+        vibora 192.168.0.10\n  \
+        vibora 192.168.0.0/24 --discover -p 22,80,443\n  \
+        vibora @alvos.txt --udp-ports 53,123,161 -f html -o relatorio.html\n  \
+        vibora exemplo.lab -p 1-1024 --max-rate 50 --online"
 )]
 struct Args {
     /// IP, hostname, CIDR, lista separada por vírgula ou @arquivo (um alvo por linha).
-    /// Não é necessário com --gui: os alvos são informados na página.
+    /// Não é necessário com --gui, nem com --config se o arquivo já trouxer um alvo.
     target: Option<String>,
 
     /// Sobe uma interface web local para configurar e rodar varreduras pelo navegador,
     /// em vez de rodar uma varredura pela linha de comando
+    #[cfg(feature = "gui")]
     #[arg(long)]
     gui: bool,
 
     /// Endereço:porta onde a GUI escuta. Fica em loopback por padrão de propósito: expor
     /// esta interface numa rede é dar a qualquer um ali o poder de iniciar varreduras
     /// como root a partir desta máquina.
+    #[cfg(feature = "gui")]
     #[arg(long, default_value = "127.0.0.1:8787")]
     gui_bind: String,
+
+    /// Lê as opções de varredura de um arquivo TOML (mesmos campos de `pipeline::ScanOptions`,
+    /// em snake_case) em vez da linha de comando; as demais flags de varredura são ignoradas,
+    /// exceto o alvo na posição (se dado, sobrepõe o do arquivo) e --format/--output/--gui.
+    #[arg(long)]
+    config: Option<String>,
+
+    /// Imprime um script de autocompleção para o shell indicado e sai, sem rodar nada
+    #[arg(long, value_enum)]
+    completions: Option<Shell>,
 
     /// Portas TCP, ex.: "22,80,8000-8100" [padrão: portas comuns]
     #[arg(short, long)]
@@ -130,6 +145,14 @@ struct Args {
     #[arg(long, default_value = vulndb::NVD_URL)]
     nvd_url: String,
 
+    /// Consulta o Shodan sobre cada host encontrado (requer SHODAN_API_KEY no ambiente)
+    #[arg(long)]
+    shodan: bool,
+
+    /// Consulta a reputação de cada host no VirusTotal (requer VIRUSTOTAL_API_KEY)
+    #[arg(long)]
+    virustotal: bool,
+
     /// Formato do relatório
     #[arg(short, long, value_enum, default_value_t = Format::Text)]
     format: Format,
@@ -150,7 +173,10 @@ enum Format {
 /// Monta as opções de varredura a partir dos argumentos de linha de comando.
 fn options_from_args(args: &Args) -> Result<pipeline::ScanOptions, String> {
     Ok(pipeline::ScanOptions {
-        target: args.target.clone().ok_or("informe um alvo, ou use --gui para a interface web")?,
+        target: args
+            .target
+            .clone()
+            .ok_or("informe um alvo, ou use --gui para a interface web")?,
         ports: args.ports.clone(),
         udp_ports: args.udp_ports.clone(),
         exclude_hosts: args.exclude_hosts.clone(),
@@ -169,7 +195,22 @@ fn options_from_args(args: &Args) -> Result<pipeline::ScanOptions, String> {
         no_os: args.no_os,
         online: args.online,
         nvd_url: args.nvd_url.clone(),
+        shodan: args.shodan,
+        virustotal: args.virustotal,
     })
+}
+
+/// Carrega `--config`: o arquivo fornece tudo, exceto o alvo, que o argumento posicional
+/// pode sobrepor quando dado.
+fn options_from_config(
+    path: &str,
+    target_override: Option<String>,
+) -> Result<pipeline::ScanOptions, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("não foi possível ler '{path}': {e}"))?;
+    let partial: pipeline::PartialScanOptions =
+        toml::from_str(&text).map_err(|e| format!("'{path}' não é um TOML válido: {e}"))?;
+    partial.into_options(target_override)
 }
 
 /// Executa uma varredura pela linha de comando e imprime/salva o relatório renderizado.
@@ -177,7 +218,10 @@ async fn run(args: Args) -> Result<(), String> {
     probes::set_verbose(args.verbose);
     let format = args.format;
     let output = args.output.clone();
-    let opts = options_from_args(&args)?;
+    let opts = match &args.config {
+        Some(path) => options_from_config(path, args.target.clone())?,
+        None => options_from_args(&args)?,
+    };
 
     let report = pipeline::execute(opts, |msg| eprintln!("{msg}")).await?;
 
@@ -192,7 +236,8 @@ async fn run(args: Args) -> Result<(), String> {
     };
     match &output {
         Some(path) => {
-            std::fs::write(path, rendered).map_err(|e| format!("não foi possível salvar '{path}': {e}"))?;
+            std::fs::write(path, rendered)
+                .map_err(|e| format!("não foi possível salvar '{path}': {e}"))?;
             eprintln!("Relatório salvo em {path}");
         }
         None => println!("{rendered}"),
@@ -203,8 +248,23 @@ async fn run(args: Args) -> Result<(), String> {
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = Args::parse();
-    eprintln!("{}", "Use somente contra alvos que você tem autorização para testar.".yellow());
 
+    if let Some(shell) = args.completions {
+        clap_complete::generate(
+            shell,
+            &mut Args::command(),
+            "vibora",
+            &mut std::io::stdout(),
+        );
+        return ExitCode::SUCCESS;
+    }
+
+    eprintln!(
+        "{}",
+        "Use somente contra alvos que você tem autorização para testar.".yellow()
+    );
+
+    #[cfg(feature = "gui")]
     if args.gui {
         if let Err(e) = gui::serve(&args.gui_bind).await {
             eprintln!("{} {e}", "Erro:".red());

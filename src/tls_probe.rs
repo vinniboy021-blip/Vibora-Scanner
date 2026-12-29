@@ -112,18 +112,25 @@ pub async fn handshake(
     wait: Duration,
 ) -> Result<(TlsStream<TcpStream>, TlsInfo), String> {
     let name = ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
-    let tls = timeout(wait, TlsConnector::from(client_config()).connect(name, stream))
-        .await
-        .map_err(|_| "tempo esgotado no handshake".to_string())?
-        .map_err(|e| sanitize(&e.to_string()))?;
+    let tls = timeout(
+        wait,
+        TlsConnector::from(client_config()).connect(name, stream),
+    )
+    .await
+    .map_err(|_| "tempo esgotado no handshake".to_string())?
+    .map_err(|e| sanitize(&e.to_string()))?;
 
     let session = tls.get_ref().1;
-    let protocol = session.protocol_version().map(|v| format!("{v:?}")).unwrap_or_default();
+    let protocol = session
+        .protocol_version()
+        .map(|v| format!("{v:?}"))
+        .unwrap_or_default();
     let leaf = session
         .peer_certificates()
         .and_then(|chain| chain.first())
         .ok_or("servidor não apresentou certificado")?;
-    let (_, cert) = x509_parser::parse_x509_certificate(leaf.as_ref()).map_err(|e| e.to_string())?;
+    let (_, cert) =
+        x509_parser::parse_x509_certificate(leaf.as_ref()).map_err(|e| e.to_string())?;
     let info = describe(&cert, protocol);
     Ok((tls, info))
 }
@@ -131,13 +138,22 @@ pub async fn handshake(
 /// Extrai do certificado os campos exibidos no relatório.
 fn describe(cert: &X509Certificate<'_>, protocol: String) -> TlsInfo {
     let common_name = |name: &x509_parser::x509::X509Name<'_>| {
-        name.iter_common_name().next().and_then(|cn| cn.as_str().ok()).map(sanitize)
+        name.iter_common_name()
+            .next()
+            .and_then(|cn| cn.as_str().ok())
+            .map(sanitize)
     };
     let san = cert
         .subject_alternative_name()
         .ok()
         .flatten()
-        .map(|ext| ext.value.general_names.iter().map(|n| sanitize(&n.to_string())).collect())
+        .map(|ext| {
+            ext.value
+                .general_names
+                .iter()
+                .map(|n| sanitize(&n.to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     TlsInfo {
         protocol,

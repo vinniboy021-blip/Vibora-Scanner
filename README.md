@@ -2,7 +2,7 @@
 
 [![Licença: MIT](https://img.shields.io/badge/licença-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021-orange.svg)](Cargo.toml)
-[![Versão](https://img.shields.io/badge/versão-0.6.0-informational.svg)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/versão-0.8.0-informational.svg)](CHANGELOG.md)
 
 **Víbora Scanner** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
@@ -61,6 +61,19 @@ cargo build --release
 ./target/release/vibora --help
 ```
 
+A GUI web (`--gui`) puxa dependências extra (axum e companhia). Para um binário só de CLI,
+menor e mais rápido de compilar:
+
+```bash
+cargo build --release --no-default-features
+```
+
+### Completions de shell
+
+```bash
+vibora --completions bash > /etc/bash_completion.d/vibora   # ou zsh/fish/powershell/elvish
+```
+
 ## Uso pela linha de comando
 
 ```bash
@@ -81,6 +94,20 @@ sudo vibora 10.0.0.0/24 --syn -p 1-1000
 
 # Descoberta por ARP em vez de ping, só funciona na mesma rede local
 sudo vibora 10.0.0.0/24 --discover --discover-method arp
+
+# Mesma varredura, a partir de um arquivo de configuração em vez de flags
+vibora --config scan.toml
+```
+
+Exemplo de `scan.toml` (mesmos campos de `pipeline::ScanOptions`, em `snake_case`; os ausentes
+caem no padrão da CLI):
+
+```toml
+target = "192.168.0.0/24"
+ports = "22,80,443"
+discover = true
+discover_method = "arp"
+online = true
 ```
 
 ### Principais flags
@@ -98,10 +125,14 @@ sudo vibora 10.0.0.0/24 --discover --discover-method arp
 | `--no-tls` / `--no-os` | Desliga inspeção de TLS / palpite de SO |
 | `--online` / `--nvd-url` | Consulta CVEs reais no NVD (cache de 24h); aceita `NVD_API_KEY` |
 | `--rules-file` | Regras de CVE extras, em JSON (veja `fingerprints::CustomRule`) |
+| `--shodan` | Consulta o Shodan sobre cada host encontrado; precisa de `SHODAN_API_KEY` |
+| `--virustotal` | Consulta a reputação de cada host no VirusTotal; precisa de `VIRUSTOTAL_API_KEY` |
 | `-f, --format` | `text`, `json`, `markdown` ou `html` |
 | `-o, --output` | Salva o relatório em arquivo em vez de imprimir |
 | `-v, --verbose` | Mostra em stderr os bytes crus de cada probe |
 | `--gui` / `--gui-bind` | Sobe a interface web local em vez de rodar pela CLI |
+| `--config` | Lê as opções de um arquivo TOML em vez da linha de comando |
+| `--completions` | Imprime o script de autocompleção do shell indicado e sai |
 
 Rode `vibora --help` para a lista completa e os valores padrão.
 
@@ -156,6 +187,13 @@ src/
   `--syn` só cobre IPv4.
 - A GUI não tem autenticação: ela assume que só processos confiáveis da própria máquina
   alcançam a porta em que escuta.
+- `--shodan`/`--virustotal` foram validados contra um servidor local simulando as respostas
+  reais dessas APIs, não contra os serviços de verdade (sem rede liberada para eles no
+  ambiente de desenvolvimento); a interpretação da resposta real pode exigir ajuste. Não
+  foram integrados (por não se aplicarem a um scanner de rede, ou por exigirem uma
+  instância própria rodando que não estava disponível para testar): Semgrep, CVE via MCP
+  (já coberto pelo `--online` contra o NVD real), Burp Suite e Metasploit (ambos via API
+  própria) e as ferramentas de linha de comando do Kali.
 
 ## Testes
 

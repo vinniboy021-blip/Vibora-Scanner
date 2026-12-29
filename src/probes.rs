@@ -26,8 +26,17 @@ fn trace(direction: &str, host: &str, port: u16, data: &[u8]) {
     if !VERBOSE.load(Ordering::Relaxed) || data.is_empty() {
         return;
     }
-    let hex: String = data.iter().take(64).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
-    let more = if data.len() > 64 { format!(" (+{} bytes)", data.len() - 64) } else { String::new() };
+    let hex: String = data
+        .iter()
+        .take(64)
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let more = if data.len() > 64 {
+        format!(" (+{} bytes)", data.len() - 64)
+    } else {
+        String::new()
+    };
     eprintln!("[verbose] {host}:{port} {direction} {hex}{more}");
 }
 
@@ -43,7 +52,11 @@ pub struct Observation {
 /// Torna seguro um texto controlado pelo alvo: remove caracteres de controle (um banner
 /// malicioso poderia injetar sequências de escape no terminal) e limita o tamanho.
 pub fn sanitize(text: &str) -> String {
-    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(300)
+        .collect();
     clean.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -122,11 +135,23 @@ pub async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
 /// Interpreta a saudação de um serviço que fala primeiro.
 fn parse_greeting(data: &[u8]) -> Observation {
     if let Some(banner) = mysql_version(data) {
-        return Observation { service: Some("MySQL"), banner: Some(banner), findings: Vec::new() };
+        return Observation {
+            service: Some("MySQL"),
+            banner: Some(banner),
+            findings: Vec::new(),
+        };
     }
     let text = sanitize(&String::from_utf8_lossy(data));
-    let service = if text.starts_with("SSH-") { Some("SSH") } else { None };
-    Observation { service, banner: Some(text).filter(|t| !t.is_empty()), findings: Vec::new() }
+    let service = if text.starts_with("SSH-") {
+        Some("SSH")
+    } else {
+        None
+    };
+    Observation {
+        service,
+        banner: Some(text).filter(|t| !t.is_empty()),
+        findings: Vec::new(),
+    }
 }
 
 /// Extrai a versão da saudação binária do MySQL/MariaDB:
@@ -141,8 +166,15 @@ fn mysql_version(data: &[u8]) -> Option<String> {
         return None;
     }
     // O MariaDB 10+ se anuncia como "5.5.5-10.x.y-MariaDB" por compatibilidade.
-    let product = if version.contains("MariaDB") { "MariaDB" } else { "MySQL" };
-    let version = version.strip_prefix("5.5.5-").filter(|_| product == "MariaDB").unwrap_or(version);
+    let product = if version.contains("MariaDB") {
+        "MariaDB"
+    } else {
+        "MySQL"
+    };
+    let version = version
+        .strip_prefix("5.5.5-")
+        .filter(|_| product == "MariaDB")
+        .unwrap_or(version);
     Some(sanitize(&format!("{product} {version}")))
 }
 
@@ -154,12 +186,26 @@ async fn http<S: AsyncRead + AsyncWrite + Unpin>(
     wait: Duration,
 ) -> Observation {
     // IPv6 literal precisa de colchetes no cabeçalho Host.
-    let host = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
     let request = format!(
         "HEAD / HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: vibora\r\nAccept: */*\r\nConnection: close\r\n\r\n"
     );
     let end_of_headers = |d: &[u8]| d.windows(4).any(|w| w == b"\r\n\r\n");
-    parse_http(&exchange(stream, request.as_bytes(), wait, end_of_headers, &host, port).await)
+    parse_http(
+        &exchange(
+            stream,
+            request.as_bytes(),
+            wait,
+            end_of_headers,
+            &host,
+            port,
+        )
+        .await,
+    )
 }
 
 /// Resume a resposta HTTP. Percorre TODOS os cabeçalhos: o Server pode vir em qualquer posição.
@@ -172,23 +218,49 @@ fn parse_http(data: &[u8]) -> Observation {
     let mut parts = vec![sanitize(lines.next().unwrap_or(""))];
     for line in lines.take_while(|l| !l.is_empty()) {
         let name = line.split(':').next().unwrap_or("").to_ascii_lowercase();
-        if matches!(name.as_str(), "server" | "x-powered-by" | "x-aspnet-version") {
+        if matches!(
+            name.as_str(),
+            "server" | "x-powered-by" | "x-aspnet-version"
+        ) {
             parts.push(sanitize(line));
         }
     }
-    Observation { service: Some("HTTP"), banner: Some(parts.join(" | ")), findings: Vec::new() }
+    Observation {
+        service: Some("HTTP"),
+        banner: Some(parts.join(" | ")),
+        findings: Vec::new(),
+    }
 }
 
 /// Redis: INFO revela a versão e, se responder sem senha, comprova acesso aberto.
-async fn redis<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn redis<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     let done = |d: &[u8]| d[0] == b'-' || d.windows(9).any(|w| w == b"redis_mod");
-    parse_redis(&exchange(stream, b"INFO server\r\n", wait, |d| !d.is_empty() && done(d), host, port).await)
+    parse_redis(
+        &exchange(
+            stream,
+            b"INFO server\r\n",
+            wait,
+            |d| !d.is_empty() && done(d),
+            host,
+            port,
+        )
+        .await,
+    )
 }
 
 fn parse_redis(data: &[u8]) -> Observation {
     let text = String::from_utf8_lossy(data);
     if text.starts_with("-NOAUTH") || text.starts_with("-DENIED") {
-        return Observation { service: Some("Redis"), banner: Some(sanitize(&text)), findings: Vec::new() };
+        return Observation {
+            service: Some("Redis"),
+            banner: Some(sanitize(&text)),
+            findings: Vec::new(),
+        };
     }
     // Valkey (fork) também informa redis_version por compatibilidade; a versão real dele tem prioridade.
     let field = |name: &str| text.lines().find(|l| l.starts_with(name)).map(sanitize);
@@ -196,7 +268,10 @@ fn parse_redis(data: &[u8]) -> Observation {
         Some(banner) => Observation {
             service: Some("Redis"),
             banner: Some(banner),
-            findings: vec![Finding::observed("Crítica", "Redis aceita comandos sem autenticação.")],
+            findings: vec![Finding::observed(
+                "Crítica",
+                "Redis aceita comandos sem autenticação.",
+            )],
         },
         None => parse_greeting(data),
     }
@@ -204,7 +279,12 @@ fn parse_redis(data: &[u8]) -> Observation {
 
 /// PostgreSQL: SSLRequest é respondido com um único byte, 'S' (aceita TLS) ou 'N' (não aceita).
 /// A versão exata só é revelada após autenticar, então não é obtida aqui.
-async fn postgres<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn postgres<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     let ssl_request = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
     parse_postgres(&exchange(stream, &ssl_request, wait, |_| true, host, port).await)
 }
@@ -212,14 +292,26 @@ async fn postgres<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str,
 fn parse_postgres(data: &[u8]) -> Observation {
     let findings = match data {
         b"S" => Vec::new(),
-        b"N" => vec![Finding::observed("Média", "PostgreSQL não oferece TLS; dados trafegam em texto claro.")],
+        b"N" => vec![Finding::observed(
+            "Média",
+            "PostgreSQL não oferece TLS; dados trafegam em texto claro.",
+        )],
         _ => return Observation::default(),
     };
-    Observation { service: Some("PostgreSQL"), banner: None, findings }
+    Observation {
+        service: Some("PostgreSQL"),
+        banner: None,
+        findings,
+    }
 }
 
 /// SMB: oferece apenas o dialeto do SMBv1. Só um servidor com SMBv1 ativo aceita.
-async fn smb1<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn smb1<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     let mut packet = vec![0, 0, 0, 47]; // NetBIOS: tamanho = 32 (cabeçalho) + 15 (corpo)
     packet.extend_from_slice(b"\xffSMB\x72"); // comando 0x72 = Negotiate
     packet.extend_from_slice(&[0, 0, 0, 0, 0x18, 0x01, 0x28]); // status, flags, flags2
@@ -233,7 +325,9 @@ fn parse_smb1(data: &[u8]) -> Observation {
     // Após 4 bytes de NetBIOS e 32 de cabeçalho: contagem de palavras e índice do dialeto.
     let accepted = data.get(4..9) == Some(b"\xffSMB\x72")
         && data.get(36).is_some_and(|words| *words > 1)
-        && data.get(37..39).is_some_and(|dialect| dialect != [0xff, 0xff]);
+        && data
+            .get(37..39)
+            .is_some_and(|dialect| dialect != [0xff, 0xff]);
     if !accepted {
         return Observation::default();
     }
@@ -295,7 +389,11 @@ fn parse_udp(port: u16, data: &[u8]) -> Observation {
         // Mesmo ID da consulta e bit QR (resposta) ligado.
         53 if data.len() >= 12 && data[..2] == DNS_QUERY[..2] && data[2] & 0x80 != 0 => {
             obs.service = Some("DNS");
-            let recursion = if data[3] & 0x80 != 0 { "oferecida" } else { "não oferecida" };
+            let recursion = if data[3] & 0x80 != 0 {
+                "oferecida"
+            } else {
+                "não oferecida"
+            };
             obs.banner = Some(format!("DNS, recursão {recursion}"));
         }
         // Modo 4 = resposta de servidor; o byte 1 é o estrato.
@@ -306,7 +404,10 @@ fn parse_udp(port: u16, data: &[u8]) -> Observation {
         161 if data.first() == Some(&0x30) => {
             obs.service = Some("SNMP");
             obs.banner = snmp_sys_descr(data);
-            obs.findings.push(Finding::observed("Alta", "SNMP responde à comunidade padrão \"public\"."));
+            obs.findings.push(Finding::observed(
+                "Alta",
+                "SNMP responde à comunidade padrão \"public\".",
+            ));
         }
         _ => {}
     }
@@ -324,23 +425,34 @@ fn snmp_sys_descr(data: &[u8]) -> Option<String> {
     // Tamanhos a partir de 128 usam a forma longa do BER: 0x81 NN ou 0x82 NN NN.
     let (len, skip) = match *value.get(1)? {
         0x81 => (usize::from(*value.get(2)?), 3),
-        0x82 => (usize::from(u16::from_be_bytes([*value.get(2)?, *value.get(3)?])), 4),
+        0x82 => (
+            usize::from(u16::from_be_bytes([*value.get(2)?, *value.get(3)?])),
+            4,
+        ),
         n => (usize::from(n), 2),
     };
-    Some(sanitize(&String::from_utf8_lossy(value.get(skip..skip + len)?)))
+    Some(sanitize(&String::from_utf8_lossy(
+        value.get(skip..skip + len)?,
+    )))
 }
 
 /// RDP: faz a negociação inicial (X.224 Connection Request) pedindo os três modos de
 /// segurança (RDP padrão, TLS e CredSSP/NLA) e vê qual o servidor aceitou. Se ele aceitar
 /// o modo "RDP Security" simples (protocolo 0), a sessão pode ser cifrada com uma chave
 /// fraca e documentada publicamente — por isso vira um achado.
-async fn rdp<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn rdp<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     // TPKT (4 bytes) + X.224 CR TPDU (7 bytes fixos) + RDP Negotiation Request (8 bytes),
     // pedindo os protocolos 1 (TLS) | 2 (CredSSP/NLA) = 0x03.
     let request: &[u8] = &[
         0x03, 0x00, 0x00, 0x13, // TPKT: versão 3, comprimento total = 19
         0x0e, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, // X.224 CR: LI=14, CR, dst/src-ref, classe
-        0x01, 0x00, 0x08, 0x00, 0x03, 0x00, 0x00, 0x00, // RDP Negotiation Request, protocolos 1|2
+        0x01, 0x00, 0x08, 0x00, 0x03, 0x00, 0x00,
+        0x00, // RDP Negotiation Request, protocolos 1|2
     ];
     let done = |d: &[u8]| d.len() >= 11;
     parse_rdp(&exchange(stream, request, wait, done, host, port).await)
@@ -365,14 +477,23 @@ fn parse_rdp(data: &[u8]) -> Observation {
         // Tipo 3 = Negotiation Failure: o servidor recusou nossa oferta (ex.: exige só NLA).
         _ => Vec::new(),
     };
-    Observation { service: Some("RDP"), banner: Some("RDP (X.224) respondeu à negociação".to_string()), findings }
+    Observation {
+        service: Some("RDP"),
+        banner: Some("RDP (X.224) respondeu à negociação".to_string()),
+        findings,
+    }
 }
 
 /// MSSQL: envia um pacote TDS PRELOGIN mínimo e lê de volta se o servidor permite ligar
 /// sem TLS (campo ENCRYPTION = 0 "não suportado" ou 2 "desligado" na prática expõe
 /// credenciais, já que o driver então usa um túnel TLS autoassinado trivial de interceptar,
 /// ou nenhum túnel).
-async fn mssql<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn mssql<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     // Corpo PRELOGIN: um token VERSION (6 bytes de dado) e um ENCRYPTION (1 byte),
     // cada um com entrada de 5 bytes no array de opções, seguidas do terminador 0xff.
     let options = [0x00u8, 0, 0, 0, 0, 6, 0x01, 0, 6, 1, 1, 0xff];
@@ -398,7 +519,9 @@ fn parse_mssql(data: &[u8]) -> Observation {
     // 2 bytes) até o terminador 0xff, procurando o token ENCRYPTION (0x01).
     let mut findings = Vec::new();
     for entry in body.chunks(5) {
-        let [kind, off_hi, off_lo, _len_hi, _len_lo] = entry else { break };
+        let [kind, off_hi, off_lo, _len_hi, _len_lo] = entry else {
+            break;
+        };
         if *kind == 0xff {
             break;
         }
@@ -412,7 +535,11 @@ fn parse_mssql(data: &[u8]) -> Observation {
             }
         }
     }
-    Observation { service: Some("MSSQL"), banner: Some("MSSQL (TDS PRELOGIN) respondeu".to_string()), findings }
+    Observation {
+        service: Some("MSSQL"),
+        banner: Some("MSSQL (TDS PRELOGIN) respondeu".to_string()),
+        findings,
+    }
 }
 
 /// Monta um documento BSON mínimo com um único campo inteiro (suficiente para
@@ -461,15 +588,15 @@ fn bson_find<'a>(doc: &'a [u8], target_key: &str) -> Option<(u8, &'a [u8])> {
         let key = std::str::from_utf8(&body[pos..key_end]).ok()?;
         pos = key_end + 1;
         let value_len = match kind {
-            0x01 | 0x09 | 0x11 | 0x12 => 8,           // double, datetime, timestamp, int64
+            0x01 | 0x09 | 0x11 | 0x12 => 8, // double, datetime, timestamp, int64
             0x02 => 4 + u32::from_le_bytes(body.get(pos..pos + 4)?.try_into().ok()?) as usize,
             0x03 | 0x04 => u32::from_le_bytes(body.get(pos..pos + 4)?.try_into().ok()?) as usize,
-            0x07 => 12,                                 // ObjectId
-            0x08 => 1,                                  // bool
-            0x0a => 0,                                  // null
-            0x10 => 4,                                  // int32
-            0x13 => 16,                                 // decimal128
-            _ => return None,                           // tipo que não sabemos pular: desiste
+            0x07 => 12,       // ObjectId
+            0x08 => 1,        // bool
+            0x0a => 0,        // null
+            0x10 => 4,        // int32
+            0x13 => 16,       // decimal128
+            _ => return None, // tipo que não sabemos pular: desiste
         };
         let value = body.get(pos..pos + value_len)?;
         if key == target_key {
@@ -482,11 +609,18 @@ fn bson_find<'a>(doc: &'a [u8], target_key: &str) -> Option<(u8, &'a [u8])> {
 
 /// MongoDB: confirma o serviço via isMaster e, em seguida, tenta listDatabases sem
 /// autenticar — se funcionar, é uma instância totalmente aberta (achado clássico e grave).
-async fn mongodb<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, port: u16, wait: Duration) -> Observation {
+async fn mongodb<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    host: &str,
+    port: u16,
+    wait: Duration,
+) -> Observation {
     let is_master = mongo_op_query(&bson_int_command("isMaster"));
     let done = |d: &[u8]| d.len() >= 36;
     let reply = exchange(stream, &is_master, wait, done, host, port).await;
-    let Some(doc) = reply.get(36..) else { return Observation::default() };
+    let Some(doc) = reply.get(36..) else {
+        return Observation::default();
+    };
     if bson_find(doc, "ismaster").is_none() && bson_find(doc, "ok").is_none() {
         return Observation::default(); // não respondeu como um MongoDB responderia
     }
@@ -509,7 +643,11 @@ async fn mongodb<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, host: &str, 
             ));
         }
     }
-    Observation { service: Some("MongoDB"), banner: Some(sanitize(&banner)), findings }
+    Observation {
+        service: Some("MongoDB"),
+        banner: Some(sanitize(&banner)),
+        findings,
+    }
 }
 
 #[cfg(test)]
@@ -520,7 +658,9 @@ mod tests {
     #[test]
     fn rdp_aceita_modo_fraco_ou_seguro() {
         // Negotiation Response (tipo 2) escolhendo protocolo 0 = "RDP Standard" (fraco).
-        let fraco = [0x03, 0, 0, 19, 0x0e, 0xd0, 0, 0, 0, 0, 0, 2, 0, 8, 0, 0, 0, 0, 0];
+        let fraco = [
+            0x03, 0, 0, 19, 0x0e, 0xd0, 0, 0, 0, 0, 0, 2, 0, 8, 0, 0, 0, 0, 0,
+        ];
         assert_eq!(parse_rdp(&fraco).findings.len(), 1);
         // Mesma resposta, mas escolhendo protocolo 1 (TLS): sem achado.
         let mut seguro = fraco;
@@ -551,7 +691,10 @@ mod tests {
     fn bson_find_le_campos_simples_e_ignora_tipo_desconhecido() {
         let doc = bson_int_command("maxWireVersion");
         let (kind, value) = bson_find(&doc, "maxWireVersion").unwrap();
-        assert_eq!((kind, i32::from_le_bytes(value.try_into().unwrap())), (0x10, 1));
+        assert_eq!(
+            (kind, i32::from_le_bytes(value.try_into().unwrap())),
+            (0x10, 1)
+        );
         assert!(bson_find(&doc, "ausente").is_none());
     }
 
@@ -561,7 +704,11 @@ mod tests {
         // + um documento BSON com "databases" (array vazio) e "ok" (double 1.0).
         let mut databases_elem = vec![0x04u8]; // tipo array
         databases_elem.extend_from_slice(b"databases\0");
-        let empty_array = { let mut a = 4i32.to_le_bytes().to_vec(); a.push(0); a }; // array vazio
+        let empty_array = {
+            let mut a = 4i32.to_le_bytes().to_vec();
+            a.push(0);
+            a
+        }; // array vazio
         databases_elem.extend_from_slice(&empty_array);
         let mut ok_elem = vec![0x01u8];
         ok_elem.extend_from_slice(b"ok\0");
@@ -580,7 +727,10 @@ mod tests {
     #[test]
     fn server_no_fim_dos_cabecalhos_e_encontrado() {
         let obs = parse_http(b"HTTP/1.1 200 OK\r\nDate: x\r\nA: 1\r\nB: 2\r\nC: 3\r\nD: 4\r\nServer: Apache/2.4.49\r\n\r\n");
-        assert_eq!(obs.banner.as_deref(), Some("HTTP/1.1 200 OK | Server: Apache/2.4.49"));
+        assert_eq!(
+            obs.banner.as_deref(),
+            Some("HTTP/1.1 200 OK | Server: Apache/2.4.49")
+        );
     }
 
     #[test]
@@ -595,8 +745,13 @@ mod tests {
     #[test]
     fn redis_aberto_protegido_e_valkey() {
         let open = parse_redis(b"$99\r\n# Server\r\nredis_version:7.2.4\r\nredis_mode:x\r\n");
-        assert_eq!((open.findings.len(), open.banner.as_deref()), (1, Some("redis_version:7.2.4")));
-        assert!(parse_redis(b"-NOAUTH Authentication required.\r\n").findings.is_empty());
+        assert_eq!(
+            (open.findings.len(), open.banner.as_deref()),
+            (1, Some("redis_version:7.2.4"))
+        );
+        assert!(parse_redis(b"-NOAUTH Authentication required.\r\n")
+            .findings
+            .is_empty());
         // Valkey não pode herdar os CVEs do Redis.
         let valkey = parse_redis(b"$99\r\nredis_version:7.2.4\r\nvalkey_version:8.1.4\r\n");
         assert_eq!(identify(&valkey.banner.unwrap()), None);

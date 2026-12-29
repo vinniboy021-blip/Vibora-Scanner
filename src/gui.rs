@@ -15,56 +15,18 @@ use colored::Colorize;
 use serde::Deserialize;
 use tokio::net::TcpListener;
 
-use crate::{pipeline, report, scanner::DiscoverKind};
+use crate::{pipeline, report};
 
 const INDEX_HTML: &str = include_str!("gui/index.html");
 
-/// Corpo aceito por `POST /api/scan`: espelha `pipeline::ScanOptions`, mas com tudo opcional
-/// (exceto o alvo) para que o formulário possa deixar campos em branco e usar o padrão da CLI.
+/// Corpo aceito por `POST /api/scan`: as mesmas opções de `pipeline::PartialScanOptions`,
+/// mais um `format` opcional — ausente (ou "json") devolve o relatório para a tabela da
+/// página; "html"/"markdown"/"text" devolvem o arquivo pronto para download.
 #[derive(Deserialize)]
 struct ScanRequest {
-    target: String,
-    ports: Option<String>,
-    udp_ports: Option<String>,
-    exclude_hosts: Option<String>,
-    exclude_ports: Option<String>,
-    #[serde(default)]
-    discover: bool,
-    discover_method: Option<DiscoverKind>,
-    concurrency: Option<u16>,
-    max_rate: Option<u32>,
-    connect_timeout_ms: Option<u64>,
-    #[serde(default)]
-    syn: bool,
-    #[serde(default)]
-    no_tls: bool,
-    #[serde(default)]
-    no_os: bool,
-    #[serde(default)]
-    online: bool,
-}
-
-impl From<ScanRequest> for pipeline::ScanOptions {
-    fn from(req: ScanRequest) -> Self {
-        let defaults = pipeline::ScanOptions::default();
-        pipeline::ScanOptions {
-            target: req.target,
-            ports: req.ports,
-            udp_ports: req.udp_ports,
-            exclude_hosts: req.exclude_hosts,
-            exclude_ports: req.exclude_ports,
-            discover: req.discover,
-            discover_method: req.discover_method.unwrap_or(defaults.discover_method),
-            syn: req.syn,
-            concurrency: req.concurrency.unwrap_or(defaults.concurrency),
-            max_rate: req.max_rate.unwrap_or(defaults.max_rate),
-            connect_timeout_ms: req.connect_timeout_ms.unwrap_or(defaults.connect_timeout_ms),
-            no_tls: req.no_tls,
-            no_os: req.no_os,
-            online: req.online,
-            ..defaults
-        }
-    }
+    #[serde(flatten)]
+    options: pipeline::PartialScanOptions,
+    format: Option<String>,
 }
 
 async fn index() -> Html<&'static str> {
@@ -72,7 +34,11 @@ async fn index() -> Html<&'static str> {
 }
 
 async fn api_scan(Json(req): Json<ScanRequest>) -> Response {
-    let opts: pipeline::ScanOptions = req.into();
+    let opts = match req.options.into_options(None) {
+        Ok(o) => o,
+        Err(e) => return error_response(e),
+    };
+    let format = req.format.unwrap_or_default();
 
     // Roda a varredura numa thread dedicada, com seu próprio runtime tokio de thread
     // única: assim só o `Result<Report, String>` final precisa ser Send (ele é: só tem
@@ -90,23 +56,62 @@ async fn api_scan(Json(req): Json<ScanRequest>) -> Response {
     })
     .await;
 
-    match outcome {
-        Ok(Ok(rep)) => match report::render_json(&rep) {
-            Ok(json) => (StatusCode::OK, [("content-type", "application/json")], json).into_response(),
+    let rep = match outcome {
+        Ok(Ok(rep)) => rep,
+        Ok(Err(e)) => return error_response(e),
+        Err(e) => return error_response(format!("a varredura travou inesperadamente: {e}")),
+    };
+
+    match format.as_str() {
+        "" | "json" => match report::render_json(&rep) {
+            Ok(json) => {
+                (StatusCode::OK, [("content-type", "application/json")], json).into_response()
+            }
             Err(e) => error_response(e.to_string()),
         },
-        Ok(Err(e)) => error_response(e),
-        Err(e) => error_response(format!("a varredura travou inesperadamente: {e}")),
+        "html" => download(
+            report::render_html(&rep),
+            "text/html; charset=utf-8",
+            "relatorio.html",
+        ),
+        "markdown" => download(
+            report::render_markdown(&rep),
+            "text/markdown; charset=utf-8",
+            "relatorio.md",
+        ),
+        "text" => download(
+            report::render_text(&rep),
+            "text/plain; charset=utf-8",
+            "relatorio.txt",
+        ),
+        other => error_response(format!("formato desconhecido: '{other}'")),
     }
 }
 
+fn download(body: String, content_type: &'static str, filename: &'static str) -> Response {
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", content_type)
+        .header(
+            "content-disposition",
+            format!("attachment; filename=\"{filename}\""),
+        )
+        .body(axum::body::Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 fn error_response(message: String) -> Response {
-    (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": message }))).into_response()
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({ "error": message })),
+    )
+        .into_response()
 }
 
 /// Sobe o servidor web e bloqueia até ele ser encerrado (Ctrl+C ou o processo morrer).
 pub async fn serve(bind: &str) -> Result<(), String> {
-    let is_loopback = bind.starts_with("127.") || bind.starts_with("[::1]") || bind.starts_with("localhost:");
+    let is_loopback =
+        bind.starts_with("127.") || bind.starts_with("[::1]") || bind.starts_with("localhost:");
     if !is_loopback {
         eprintln!(
             "{} a GUI está escutando em {bind}, fora de loopback: qualquer um que alcance essa \
@@ -115,8 +120,14 @@ pub async fn serve(bind: &str) -> Result<(), String> {
         );
     }
 
-    let app = Router::new().route("/", get(index)).route("/api/scan", post(api_scan));
-    let listener = TcpListener::bind(bind).await.map_err(|e| format!("não foi possível escutar em {bind}: {e}"))?;
+    let app = Router::new()
+        .route("/", get(index))
+        .route("/api/scan", post(api_scan));
+    let listener = TcpListener::bind(bind)
+        .await
+        .map_err(|e| format!("não foi possível escutar em {bind}: {e}"))?;
     eprintln!("GUI disponível em http://{bind}");
-    axum::serve(listener, app).await.map_err(|e| format!("servidor web falhou: {e}"))
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| format!("servidor web falhou: {e}"))
 }

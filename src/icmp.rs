@@ -57,7 +57,10 @@ fn ping_blocking(ip: Ipv4Addr, wait: Duration) -> io::Result<Option<u8>> {
             Err(_) => return Ok(None), // tempo esgotado ou host inalcançável
         };
         // SAFETY: recv() garante que os primeiros `received` bytes foram escritos.
-        let packet: Vec<u8> = buf[..received].iter().map(|b| unsafe { b.assume_init() }).collect();
+        let packet: Vec<u8> = buf[..received]
+            .iter()
+            .map(|b| unsafe { b.assume_init() })
+            .collect();
         if let Some(ttl) = reply_ttl(&packet, id) {
             return Ok(Some(ttl));
         }
@@ -68,7 +71,10 @@ fn ping_blocking(ip: Ipv4Addr, wait: Duration) -> io::Result<Option<u8>> {
 /// ativo e bloquear ICMP). Err = não foi possível nem tentar (ex.: sem privilégio).
 pub async fn ping(ip: IpAddr, wait: Duration) -> io::Result<Option<u8>> {
     let IpAddr::V4(ip) = ip else {
-        return Err(io::Error::new(io::ErrorKind::Unsupported, "ping só implementado para IPv4"));
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "ping só implementado para IPv4",
+        ));
     };
     match tokio::task::spawn_blocking(move || ping_blocking(ip, wait)).await {
         Ok(Err(e)) if e.kind() != io::ErrorKind::PermissionDenied => Ok(None), // ex.: sem rota
@@ -85,7 +91,10 @@ pub fn guess_os(ttl: u8) -> String {
         65..=128 => (128, "Windows"),
         _ => (255, "equipamento de rede ou Unix antigo"),
     };
-    format!("{family}? (indício fraco: TTL {ttl}, ~{} salto(s))", initial - ttl)
+    format!(
+        "{family}? (indício fraco: TTL {ttl}, ~{} salto(s))",
+        initial - ttl
+    )
 }
 
 #[cfg(test)]

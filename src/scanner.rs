@@ -59,6 +59,9 @@ pub struct Report {
     pub ports: Vec<PortResult>,
     pub stats: Stats,
     pub warnings: Vec<String>,
+    /// Enriquecimento opcional (Shodan/VirusTotal) por host, preenchido por `pipeline.rs`
+    /// quando pedido; vazio quando nenhuma das duas fontes foi ligada.
+    pub host_intel: Vec<crate::intel::HostIntel>,
 }
 
 /// Parâmetros da varredura, montados em main.rs.
@@ -146,16 +149,20 @@ pub async fn scan(targets: &[Target], cfg: &ScanConfig) -> Report {
     // não consegue generalizar quando o chamador (como a API da GUI) exige Future: Send
     // + 'static — um limite conhecido do solver de traits com closures em cadeias de
     // combinadores de Stream.
-    let jobs: Vec<(Target, (u16, &'static str))> =
-        ports.iter().flat_map(|port| targets.iter().map(move |target| (target.clone(), *port))).collect();
+    let jobs: Vec<(Target, (u16, &'static str))> = ports
+        .iter()
+        .flat_map(|port| targets.iter().map(move |target| (target.clone(), *port)))
+        .collect();
     let mut outcomes = stream::iter(jobs)
-        .map(|(target, (port, protocol)): (Target, (u16, &'static str))| async move {
-            if protocol == "tcp" {
-                scan_tcp(&target, port, cfg).await
-            } else {
-                scan_udp(&target, port, cfg).await
-            }
-        })
+        .map(
+            |(target, (port, protocol)): (Target, (u16, &'static str))| async move {
+                if protocol == "tcp" {
+                    scan_tcp(&target, port, cfg).await
+                } else {
+                    scan_udp(&target, port, cfg).await
+                }
+            },
+        )
         .buffer_unordered(cfg.concurrency);
 
     let mut report = Report::default();
@@ -195,7 +202,13 @@ async fn scan_tcp(target: &Target, port: u16, cfg: &ScanConfig) -> Outcome {
             cfg.pacer.wait().await;
             if syn.probe(ipv4, port, cfg.connect_timeout).await == SynResult::Open {
                 let obs = Observation::default();
-                return Outcome::Open(Box::new(build_result(target, port, "tcp", obs, &cfg.custom_rules)));
+                return Outcome::Open(Box::new(build_result(
+                    target,
+                    port,
+                    "tcp",
+                    obs,
+                    &cfg.custom_rules,
+                )));
             }
         }
         return Outcome::Closed;
@@ -203,7 +216,9 @@ async fn scan_tcp(target: &Target, port: u16, cfg: &ScanConfig) -> Outcome {
     for _ in 0..=cfg.retries {
         cfg.pacer.wait().await;
         match timeout(cfg.connect_timeout, TcpStream::connect((target.ip, port))).await {
-            Ok(Ok(stream)) => return Outcome::Open(Box::new(inspect(target, port, stream, cfg).await)),
+            Ok(Ok(stream)) => {
+                return Outcome::Open(Box::new(inspect(target, port, stream, cfg).await))
+            }
             Ok(Err(e)) if e.kind() == io::ErrorKind::ConnectionRefused => return Outcome::Closed,
             Ok(Err(e)) if is_local_error(&e) => return Outcome::LocalError(e),
             Ok(Err(_)) => return Outcome::TcpNoReply, // rede ou host inalcançável
@@ -215,7 +230,10 @@ async fn scan_tcp(target: &Target, port: u16, cfg: &ScanConfig) -> Outcome {
 
 /// Conversa com uma porta TCP aberta: TLS se aplicável, depois o protocolo de aplicação.
 async fn inspect(target: &Target, port: u16, stream: TcpStream, cfg: &ScanConfig) -> PortResult {
-    let host = target.hostname.clone().unwrap_or_else(|| target.ip.to_string());
+    let host = target
+        .hostname
+        .clone()
+        .unwrap_or_else(|| target.ip.to_string());
     let (mut tls, mut tls_error) = (None, None);
     let mut plain = Some(stream);
     let mut obs = Observation::default();
@@ -255,7 +273,13 @@ async fn scan_udp(target: &Target, port: u16, cfg: &ScanConfig) -> Outcome {
         cfg.pacer.wait().await;
         match probes::udp(target.ip, port, cfg.read_timeout).await {
             Ok(UdpResult::Open(obs)) => {
-                return Outcome::Open(Box::new(build_result(target, port, "udp", obs, &cfg.custom_rules)))
+                return Outcome::Open(Box::new(build_result(
+                    target,
+                    port,
+                    "udp",
+                    obs,
+                    &cfg.custom_rules,
+                )))
             }
             Ok(UdpResult::Closed) => return Outcome::Closed,
             Ok(UdpResult::NoReply) => {}
@@ -280,7 +304,10 @@ fn build_result(
         findings.extend(known_vulns(id, custom_rules));
     }
     if protocol == "tcp" && port == 23 {
-        findings.push(Finding::observed("Alta", "Porta Telnet aberta: o protocolo trafega credenciais em texto claro."));
+        findings.push(Finding::observed(
+            "Alta",
+            "Porta Telnet aberta: o protocolo trafega credenciais em texto claro.",
+        ));
     }
     // Da informação mais forte (produto) para a mais fraca (número da porta).
     let service = match (&identified, obs.service, well_known_service(port, protocol)) {
@@ -329,7 +356,9 @@ pub async fn discover(targets: Vec<Target>, cfg: &ScanConfig) -> (Vec<Target>, V
                 // Sem conseguir pingar não há base para descartar: varre o host mesmo assim.
                 alive.insert(target.clone());
                 if warnings.is_empty() {
-                    warnings.push(format!("ping indisponível ({e}); hosts afetados serão varridos mesmo assim"));
+                    warnings.push(format!(
+                        "ping indisponível ({e}); hosts afetados serão varridos mesmo assim"
+                    ));
                 }
             }
         }
@@ -349,12 +378,26 @@ pub async fn discover(targets: Vec<Target>, cfg: &ScanConfig) -> (Vec<Target>, V
 /// na mesma rede local (sem roteador pelo meio), e exige root/CAP_NET_RAW. É mais
 /// confiável que ping nesse cenário, por não depender de ICMP estar liberado no alvo.
 pub async fn discover_arp(targets: Vec<Target>, cfg: &ScanConfig) -> (Vec<Target>, Vec<String>) {
-    let IpAddr::V4(sample) = targets.first().map(|t| t.ip).unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)) else {
-        return (targets, vec!["--discover-method arp só cobre IPv4; nenhum host foi filtrado".into()]);
+    let IpAddr::V4(sample) = targets
+        .first()
+        .map(|t| t.ip)
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+    else {
+        return (
+            targets,
+            vec!["--discover-method arp só cobre IPv4; nenhum host foi filtrado".into()],
+        );
     };
     let arp = match crate::arp::ArpScanner::new(sample) {
         Ok(a) => a,
-        Err(e) => return (targets, vec![format!("ARP indisponível ({e}); varrendo todos os hosts sem filtrar")]),
+        Err(e) => {
+            return (
+                targets,
+                vec![format!(
+                    "ARP indisponível ({e}); varrendo todos os hosts sem filtrar"
+                )],
+            )
+        }
     };
 
     let total = targets.len();
@@ -380,7 +423,10 @@ pub async fn discover_arp(targets: Vec<Target>, cfg: &ScanConfig) -> (Vec<Target
     let mut warnings = Vec::new();
     let kept: Vec<Target> = targets.into_iter().filter(|t| alive.contains(t)).collect();
     if kept.len() < total {
-        warnings.push(format!("{} host(s) não responderam a ARP e foram pulados", total - kept.len()));
+        warnings.push(format!(
+            "{} host(s) não responderam a ARP e foram pulados",
+            total - kept.len()
+        ));
     }
     (kept, warnings)
 }

@@ -32,6 +32,8 @@
     font-weight: 600; cursor: pointer; font-size: .9rem; }
   button:disabled { opacity: .5; cursor: wait; }
   button:hover:not(:disabled) { filter: brightness(1.1); }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 500; padding: .45rem 1rem; font-size: .8rem; }
+  button.ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); filter: none; }
   .status { color: var(--muted); font-size: .85rem; }
   .status.err { color: var(--crit); }
   #results { display: none; }
@@ -119,6 +121,11 @@
     <div class="actions">
       <button type="submit" id="run-btn">Varrer</button>
       <span class="status" id="status"></span>
+      <span class="downloads" id="downloads" style="display:none; margin-left:auto; display:flex; gap:.5rem;">
+        <button type="button" class="ghost" data-format="html">Baixar HTML</button>
+        <button type="button" class="ghost" data-format="json">Baixar JSON</button>
+        <button type="button" class="ghost" data-format="markdown">Baixar Markdown</button>
+      </span>
     </div>
   </form>
 
@@ -142,6 +149,8 @@ const resultsEl = document.getElementById('results');
 const rowsEl = document.getElementById('rows');
 const warningsEl = document.getElementById('warnings');
 const summaryEl = document.getElementById('summary');
+const downloadsEl = document.getElementById('downloads');
+let lastOptions = null;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -167,10 +176,12 @@ form.addEventListener('submit', async (ev) => {
     online: !!data.get('online'),
   };
 
+  lastOptions = body;
   runBtn.disabled = true;
   statusEl.className = 'status';
   statusEl.textContent = 'Varrendo... isso pode levar alguns segundos.';
   resultsEl.style.display = 'none';
+  downloadsEl.style.display = 'none';
 
   try {
     const res = await fetch('/api/scan', {
@@ -184,12 +195,45 @@ form.addEventListener('submit', async (ev) => {
     }
     render(payload);
     statusEl.textContent = 'Concluído.';
+    downloadsEl.style.display = 'flex';
   } catch (e) {
     statusEl.className = 'status err';
     statusEl.textContent = 'Erro: ' + e.message;
   } finally {
     runBtn.disabled = false;
   }
+});
+
+downloadsEl.querySelectorAll('button[data-format]').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    if (!lastOptions) return;
+    const format = btn.dataset.format;
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...lastOptions, format }),
+      });
+      if (!res.ok) {
+        const payload = await res.json();
+        throw new Error(payload.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const ext = format === 'markdown' ? 'md' : format === 'json' ? 'json' : 'html';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vibora-relatorio.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      statusEl.className = 'status err';
+      statusEl.textContent = 'Erro ao baixar: ' + e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 });
 
 function render(report) {
@@ -206,13 +250,21 @@ function render(report) {
     const findings = (r.findings || []).map(f =>
       `<div class="finding"><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span> ${esc((f.cves || []).join(', '))} ${esc(f.note || '')}</div>`
     ).join('');
-    const extra = [r.os_guess ? 'SO: ' + esc(r.os_guess) : '', r.tls_error ? 'TLS: ' + esc(r.tls_error) : ''].filter(Boolean).join(' · ');
+    const onlineVulns = (r.online_vulns || []).map(v =>
+      `<div class="finding"><span class="sev Alta">${esc(v.id || '')}${v.score != null ? ' (' + v.score + ')' : ''}</span> ${esc(v.summary || '')}</div>`
+    ).join('');
+    const onlineErr = r.online_error ? `<div class="finding" style="color:var(--warn)">NVD: ${esc(r.online_error)}</div>` : '';
+    const extraBits = [
+      r.os_guess ? 'SO: ' + esc(r.os_guess) : '',
+      r.tls_error ? 'TLS: ' + esc(r.tls_error) : '',
+      r.tls ? 'TLS ' + esc(r.tls.protocol || '') + ': ' + esc(r.tls.subject_cn || 'sem CN') + (r.tls.expired ? ' (expirado)' : '') + (r.tls.self_signed ? ' (autoassinado)' : '') : '',
+    ].filter(Boolean).join(' · ');
     return `<tr>
       <td class="host">${esc(r.ip)}${r.hostname ? '<br><span style="color:var(--muted)">' + esc(r.hostname) + '</span>' : ''}</td>
       <td>${esc(r.port)}/${esc((r.protocol || 'tcp').toLowerCase())}</td>
       <td>${esc(r.service || '-')}</td>
-      <td><code>${esc(r.banner || '')}</code>${extra ? '<br><span style="color:var(--muted);font-size:.75rem">' + extra + '</span>' : ''}</td>
-      <td>${findings || '-'}</td>
+      <td><code>${esc(r.banner || '')}</code>${extraBits ? '<br><span style="color:var(--muted);font-size:.75rem">' + extraBits + '</span>' : ''}</td>
+      <td>${findings}${onlineVulns}${onlineErr || (!findings && !onlineVulns ? '-' : '')}</td>
     </tr>`;
   }).join('');
   resultsEl.style.display = 'block';

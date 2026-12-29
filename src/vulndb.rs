@@ -64,23 +64,30 @@ struct CvssData {
 
 /// Converte a resposta, ordenando da maior para a menor pontuação CVSS.
 fn parse(body: &str) -> Result<Vec<OnlineVuln>, String> {
-    let response: Response =
-        serde_json::from_str(body).map_err(|_| "resposta do NVD em formato inesperado".to_string())?;
+    let response: Response = serde_json::from_str(body)
+        .map_err(|_| "resposta do NVD em formato inesperado".to_string())?;
     let mut list: Vec<OnlineVuln> = response
         .vulnerabilities
         .into_iter()
         .map(|item| {
             let m = item.cve.metrics;
             // Usa a versão mais recente do CVSS disponível.
-            let score = [m.cvss_metric_v40, m.cvss_metric_v31, m.cvss_metric_v30, m.cvss_metric_v2]
-                .iter()
-                .find_map(|metrics| metrics.first())
-                .map(|metric| metric.cvss_data.base_score);
+            let score = [
+                m.cvss_metric_v40,
+                m.cvss_metric_v31,
+                m.cvss_metric_v30,
+                m.cvss_metric_v2,
+            ]
+            .iter()
+            .find_map(|metrics| metrics.first())
+            .map(|metric| metric.cvss_data.base_score);
             let summary = item.cve.descriptions.into_iter().find(|d| d.lang == "en");
             OnlineVuln {
                 id: crate::probes::sanitize(&item.cve.id),
                 score,
-                summary: summary.map(|d| crate::probes::sanitize(&d.value)).unwrap_or_default(),
+                summary: summary
+                    .map(|d| crate::probes::sanitize(&d.value))
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -122,12 +129,19 @@ impl Cache {
 
     fn get(&self, cpe: &str) -> Option<Result<Vec<OnlineVuln>, String>> {
         let entry = self.entries.get(cpe)?;
-        let age = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs().saturating_sub(entry.fetched_at);
+        let age = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_secs()
+            .saturating_sub(entry.fetched_at);
         (age < CACHE_TTL_SECS).then(|| entry.result.clone())
     }
 
     fn put(&mut self, cpe: String, result: Result<Vec<OnlineVuln>, String>) {
-        let fetched_at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let fetched_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         self.entries.insert(cpe, CacheEntry { fetched_at, result });
     }
 
@@ -178,16 +192,25 @@ impl Nvd {
             return cached;
         }
         let result = self.fetch(cpe).await;
-        self.cache.lock().unwrap().put(cpe.to_string(), result.clone());
+        self.cache
+            .lock()
+            .unwrap()
+            .put(cpe.to_string(), result.clone());
         result
     }
 
     async fn fetch(&self, cpe: &str) -> Result<Vec<OnlineVuln>, String> {
-        let mut request = self.client.get(&self.url).query(&[("virtualMatchString", cpe)]);
+        let mut request = self
+            .client
+            .get(&self.url)
+            .query(&[("virtualMatchString", cpe)]);
         if let Some(key) = &self.api_key {
             request = request.header("apiKey", key);
         }
-        let response = request.send().await.map_err(|e| format!("falha ao acessar o NVD: {}", short_error(&e)))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|e| format!("falha ao acessar o NVD: {}", short_error(&e)))?;
         if !response.status().is_success() {
             return Err(format!("NVD respondeu {}", response.status()));
         }
@@ -212,7 +235,10 @@ mod tests {
             {"cve":{"id":"CVE-2","descriptions":[{"lang":"es","value":"x"},{"lang":"en","value":"alta"}],
                 "metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.8}}]}}}]}"#;
         let list = parse(body).unwrap();
-        assert_eq!((list[0].id.as_str(), list[0].score, list[0].summary.as_str()), ("CVE-2", Some(9.8), "alta"));
+        assert_eq!(
+            (list[0].id.as_str(), list[0].score, list[0].summary.as_str()),
+            ("CVE-2", Some(9.8), "alta")
+        );
         assert_eq!(list[1].score, Some(4.3));
     }
 
@@ -224,10 +250,16 @@ mod tests {
 
     #[test]
     fn cache_expira_apos_o_ttl() {
-        let mut cache = Cache { path: None, entries: HashMap::new() };
+        let mut cache = Cache {
+            path: None,
+            entries: HashMap::new(),
+        };
         cache.entries.insert(
             "cpe:x".to_string(),
-            CacheEntry { fetched_at: 0, result: Ok(vec![]) }, // época Unix: há décadas, expirado
+            CacheEntry {
+                fetched_at: 0,
+                result: Ok(vec![]),
+            }, // época Unix: há décadas, expirado
         );
         assert!(cache.get("cpe:x").is_none());
         cache.put("cpe:y".to_string(), Ok(vec![]));

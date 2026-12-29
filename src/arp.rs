@@ -26,16 +26,24 @@ const ARPOP_REPLY: u16 = 2;
 /// aponta para a interface de loopback ("dev lo"), que não serve para ARP — nesse
 /// caso descobrimos a interface de verdade pela configuração de endereços (`ip addr`).
 fn route_info(target: Ipv4Addr) -> io::Result<(String, Ipv4Addr)> {
-    let output = std::process::Command::new("ip").args(["-o", "route", "get", &target.to_string()]).output()?;
+    let output = std::process::Command::new("ip")
+        .args(["-o", "route", "get", &target.to_string()])
+        .output()?;
     if !output.status.success() {
-        return Err(io::Error::other("`ip route get` falhou (host inalcançável ou sem rota)"));
+        return Err(io::Error::other(
+            "`ip route get` falhou (host inalcançável ou sem rota)",
+        ));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     if text.trim_start().starts_with("local ") {
         let iface = interface_owning(target)?;
         return Ok((iface, target));
     }
-    let field = |name: &str| text.split(name).nth(1).and_then(|s| s.split_whitespace().next());
+    let field = |name: &str| {
+        text.split(name)
+            .nth(1)
+            .and_then(|s| s.split_whitespace().next())
+    };
     let dev = field("dev ").ok_or_else(|| io::Error::other("interface não encontrada na rota"))?;
     let src = field("src ")
         .and_then(|s| s.parse::<Ipv4Addr>().ok())
@@ -46,19 +54,29 @@ fn route_info(target: Ipv4Addr) -> io::Result<(String, Ipv4Addr)> {
 /// Encontra a interface (que não seja "lo") configurada com o endereço `ip`, lendo
 /// `ip -o -4 addr show`. Usado só quando `ip` é um endereço do próprio scanner.
 fn interface_owning(ip: Ipv4Addr) -> io::Result<String> {
-    let output = std::process::Command::new("ip").args(["-o", "-4", "addr", "show"]).output()?;
+    let output = std::process::Command::new("ip")
+        .args(["-o", "-4", "addr", "show"])
+        .output()?;
     let text = String::from_utf8_lossy(&output.stdout);
     let target = ip.to_string();
     for line in text.lines() {
         let tokens: Vec<&str> = line.split_whitespace().collect();
-        let Some(&iface) = tokens.get(1) else { continue };
-        let Some(inet_pos) = tokens.iter().position(|t| *t == "inet") else { continue };
-        let Some(&cidr) = tokens.get(inet_pos + 1) else { continue };
+        let Some(&iface) = tokens.get(1) else {
+            continue;
+        };
+        let Some(inet_pos) = tokens.iter().position(|t| *t == "inet") else {
+            continue;
+        };
+        let Some(&cidr) = tokens.get(inet_pos + 1) else {
+            continue;
+        };
         if iface != "lo" && cidr.split('/').next() == Some(target.as_str()) {
             return Ok(iface.to_string());
         }
     }
-    Err(io::Error::other(format!("nenhuma interface (fora lo) tem o endereço {ip}")))
+    Err(io::Error::other(format!(
+        "nenhuma interface (fora lo) tem o endereço {ip}"
+    )))
 }
 
 fn if_index(name: &str) -> io::Result<i32> {
@@ -71,8 +89,15 @@ fn if_index(name: &str) -> io::Result<i32> {
 
 fn if_mac(name: &str) -> io::Result<[u8; 6]> {
     let content = std::fs::read_to_string(format!("/sys/class/net/{name}/address"))?;
-    let parsed: Result<Vec<u8>, _> = content.trim().split(':').map(|h| u8::from_str_radix(h, 16)).collect();
-    parsed.ok().and_then(|v| v.try_into().ok()).ok_or_else(|| io::Error::other("endereço MAC inválido"))
+    let parsed: Result<Vec<u8>, _> = content
+        .trim()
+        .split(':')
+        .map(|h| u8::from_str_radix(h, 16))
+        .collect();
+    parsed
+        .ok()
+        .and_then(|v| v.try_into().ok())
+        .ok_or_else(|| io::Error::other("endereço MAC inválido"))
 }
 
 type Pending = Arc<Mutex<HashMap<Ipv4Addr, oneshot::Sender<()>>>>;
@@ -104,7 +129,13 @@ impl ArpScanner {
         let local_mac = if_mac(&iface)?;
 
         // SOCK_RAW em AF_PACKET: vemos quadros Ethernet crus, filtrados por protocolo ARP.
-        let fd = unsafe { libc::socket(libc::AF_PACKET, libc::SOCK_RAW, i32::from(ETH_P_ARP.to_be())) };
+        let fd = unsafe {
+            libc::socket(
+                libc::AF_PACKET,
+                libc::SOCK_RAW,
+                i32::from(ETH_P_ARP.to_be()),
+            )
+        };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -113,14 +144,21 @@ impl ArpScanner {
         addr.sll_protocol = ETH_P_ARP.to_be();
         addr.sll_ifindex = ifindex;
         let bound = unsafe {
-            libc::bind(fd, std::ptr::addr_of!(addr).cast(), mem::size_of::<libc::sockaddr_ll>() as u32)
+            libc::bind(
+                fd,
+                std::ptr::addr_of!(addr).cast(),
+                mem::size_of::<libc::sockaddr_ll>() as u32,
+            )
         };
         if bound < 0 {
             let e = io::Error::last_os_error();
             unsafe { libc::close(fd) };
             return Err(e);
         }
-        let timeout = libc::timeval { tv_sec: 0, tv_usec: 200_000 };
+        let timeout = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 200_000,
+        };
         unsafe {
             libc::setsockopt(
                 fd,
@@ -132,7 +170,13 @@ impl ArpScanner {
         }
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         spawn_reader(fd, Arc::clone(&pending));
-        Ok(ArpScanner { fd, ifindex, local_mac, local_ip, pending })
+        Ok(ArpScanner {
+            fd,
+            ifindex,
+            local_mac,
+            local_ip,
+            pending,
+        })
     }
 
     /// Envia a solicitação ARP e espera a resposta até `wait` expirar.
@@ -140,7 +184,9 @@ impl ArpScanner {
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(target, tx);
         send_request(self.fd, self.ifindex, self.local_mac, self.local_ip, target);
-        let result = tokio::time::timeout(wait, rx).await.is_ok_and(|r| r.is_ok());
+        let result = tokio::time::timeout(wait, rx)
+            .await
+            .is_ok_and(|r| r.is_ok());
         self.pending.lock().unwrap().remove(&target);
         result
     }
@@ -210,7 +256,12 @@ fn parse_reply_sender(frame: &[u8]) -> Option<Ipv4Addr> {
         return None;
     }
     let sender_ip = frame.get(28..32)?;
-    Some(Ipv4Addr::new(sender_ip[0], sender_ip[1], sender_ip[2], sender_ip[3]))
+    Some(Ipv4Addr::new(
+        sender_ip[0],
+        sender_ip[1],
+        sender_ip[2],
+        sender_ip[3],
+    ))
 }
 
 /// Envia a solicitação ARP pelo socket compartilhado; não bloqueia esperando resposta
@@ -240,7 +291,11 @@ mod tests {
 
     #[test]
     fn pedido_tem_campos_esperados() {
-        let f = build_request([0x02, 0, 0, 0, 0, 1], Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 0, 0, 2));
+        let f = build_request(
+            [0x02, 0, 0, 0, 0, 1],
+            Ipv4Addr::new(10, 0, 0, 1),
+            Ipv4Addr::new(10, 0, 0, 2),
+        );
         assert_eq!(&f[0..6], [0xff; 6]);
         assert_eq!(&f[20..22], &1u16.to_be_bytes());
         assert_eq!(&f[28..32], &[10, 0, 0, 1]);
@@ -249,7 +304,11 @@ mod tests {
 
     #[test]
     fn reconhece_resposta_e_extrai_o_ip_de_quem_respondeu() {
-        let mut reply = build_request([0, 0, 0, 0, 0, 2], Ipv4Addr::new(10, 0, 0, 2), Ipv4Addr::new(10, 0, 0, 1));
+        let mut reply = build_request(
+            [0, 0, 0, 0, 0, 2],
+            Ipv4Addr::new(10, 0, 0, 2),
+            Ipv4Addr::new(10, 0, 0, 1),
+        );
         reply[20..22].copy_from_slice(&ARPOP_REPLY.to_be_bytes());
         // Nessa resposta, quem "tem" o IP é o remetente (sender), não o campo alvo.
         assert_eq!(parse_reply_sender(&reply), Some(Ipv4Addr::new(10, 0, 0, 2)));

@@ -91,7 +91,13 @@ fn parse_reply(packet: &[u8]) -> Option<(Ipv4Addr, u16, u16, bool, bool)> {
     let src_port = u16::from_be_bytes([tcp[0], tcp[1]]);
     let dst_port = u16::from_be_bytes([tcp[2], tcp[3]]);
     let flags = tcp[13];
-    Some((src, src_port, dst_port, flags & 0x12 == 0x12, flags & 0x04 != 0)) // (syn+ack, rst)
+    Some((
+        src,
+        src_port,
+        dst_port,
+        flags & 0x12 == 0x12,
+        flags & 0x04 != 0,
+    )) // (syn+ack, rst)
 }
 
 /// Varredor SYN: um socket de envio (IP_HDRINCL) e um de recepção, compartilhados por
@@ -116,7 +122,12 @@ impl SynScanner {
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         spawn_reader(recv_sock, pending.clone());
 
-        Ok(SynScanner { send_sock, local_ip, next_port: AtomicU16::new(40000), pending })
+        Ok(SynScanner {
+            send_sock,
+            local_ip,
+            next_port: AtomicU16::new(40000),
+            pending,
+        })
     }
 
     /// Envia o SYN e espera a resposta até `wait` expirar (nesse caso, considera filtrada/fechada).
@@ -125,14 +136,24 @@ impl SynScanner {
         // mesmo com muitas sondas concorrentes para o mesmo alvo.
         let src_port = 40000 + self.next_port.fetch_add(1, Ordering::Relaxed) % 20000;
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert((target, port, src_port), tx);
+        self.pending
+            .lock()
+            .unwrap()
+            .insert((target, port, src_port), tx);
 
         let packet = build_syn(self.local_ip, target, src_port, port, 0x1234_5678);
         let dst = SockAddr::from(SocketAddr::from((target, 0)));
         let _ = self.send_sock.send_to(&packet, &dst);
 
-        let result = timeout(wait, rx).await.ok().and_then(Result::ok).unwrap_or(SynResult::Closed);
-        self.pending.lock().unwrap().remove(&(target, port, src_port));
+        let result = timeout(wait, rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(SynResult::Closed);
+        self.pending
+            .lock()
+            .unwrap()
+            .remove(&(target, port, src_port));
         result
     }
 }
@@ -144,14 +165,23 @@ fn spawn_reader(sock: Socket, pending: Pending) {
         let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); 65535];
         loop {
             let Ok(n) = sock.recv(&mut buf) else { continue }; // timeout de leitura: só repete
-            // SAFETY: recv() garante que os primeiros `n` bytes foram escritos.
-            let packet: Vec<u8> = buf[..n].iter().map(|b| unsafe { b.assume_init() }).collect();
-            let Some((src, src_port, dst_port, syn_ack, rst)) = parse_reply(&packet) else { continue };
+                                                               // SAFETY: recv() garante que os primeiros `n` bytes foram escritos.
+            let packet: Vec<u8> = buf[..n]
+                .iter()
+                .map(|b| unsafe { b.assume_init() })
+                .collect();
+            let Some((src, src_port, dst_port, syn_ack, rst)) = parse_reply(&packet) else {
+                continue;
+            };
             if !syn_ack && !rst {
                 continue; // outro tipo de segmento (ex.: ACK de uma conexão nossa de verdade)
             }
             if let Some(tx) = pending.lock().unwrap().remove(&(src, src_port, dst_port)) {
-                let _ = tx.send(if syn_ack { SynResult::Open } else { SynResult::Closed });
+                let _ = tx.send(if syn_ack {
+                    SynResult::Open
+                } else {
+                    SynResult::Closed
+                });
             }
         }
     });
@@ -163,7 +193,13 @@ mod tests {
 
     #[test]
     fn pacote_syn_tem_ihl_tamanho_e_checksums_corretos() {
-        let pkt = build_syn(Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 0, 0, 2), 40000, 80, 1);
+        let pkt = build_syn(
+            Ipv4Addr::new(10, 0, 0, 1),
+            Ipv4Addr::new(10, 0, 0, 2),
+            40000,
+            80,
+            1,
+        );
         assert_eq!(pkt.len(), 40);
         assert_eq!(checksum(&pkt[0..20]), 0); // checksum do IP sobre o próprio cabeçalho dá 0
         assert_eq!(pkt[9], 6); // protocolo TCP
@@ -174,7 +210,13 @@ mod tests {
 
     #[test]
     fn interpreta_syn_ack_e_rst() {
-        let pkt = build_syn(Ipv4Addr::new(10, 0, 0, 2), Ipv4Addr::new(10, 0, 0, 1), 80, 40000, 1);
+        let pkt = build_syn(
+            Ipv4Addr::new(10, 0, 0, 2),
+            Ipv4Addr::new(10, 0, 0, 1),
+            80,
+            40000,
+            1,
+        );
         let mut syn_ack = pkt.clone();
         syn_ack[33] = 0x12; // SYN+ACK
         assert_eq!(

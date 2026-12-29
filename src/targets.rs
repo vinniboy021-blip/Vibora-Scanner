@@ -17,9 +17,15 @@ pub struct Target {
 /// Expande uma entrada em alvos, lendo no máximo `limit` endereços.
 fn expand_entry(entry: &str, limit: usize) -> Result<Vec<Target>, String> {
     if entry.contains('/') {
-        let net: IpNet = entry.parse().map_err(|_| format!("CIDR inválido: '{entry}'"))?;
+        let net: IpNet = entry
+            .parse()
+            .map_err(|_| format!("CIDR inválido: '{entry}'"))?;
         // take() é essencial: um /64 IPv6 tem 2^64 endereços e esgotaria a memória.
-        return Ok(net.hosts().take(limit).map(|ip| Target { ip, hostname: None }).collect());
+        return Ok(net
+            .hosts()
+            .take(limit)
+            .map(|ip| Target { ip, hostname: None })
+            .collect());
     }
     if let Ok(ip) = entry.parse::<IpAddr>() {
         return Ok(vec![Target { ip, hostname: None }]);
@@ -35,7 +41,10 @@ fn expand_entry(entry: &str, limit: usize) -> Result<Vec<Target>, String> {
         .find(|ip| ip.is_ipv4())
         .or(addrs.first())
         .ok_or_else(|| format!("'{entry}' não tem endereço IP"))?;
-    Ok(vec![Target { ip: *ip, hostname: Some(entry.to_string()) }])
+    Ok(vec![Target {
+        ip: *ip,
+        hostname: Some(entry.to_string()),
+    }])
 }
 
 /// Expande uma especificação (mesma sintaxe de alvos) só para obter um conjunto de IPs
@@ -92,11 +101,15 @@ pub fn resolve_targets(
             Err(e) => warnings.push(e),
         }
         if targets.len() > max_hosts {
-            return Err(format!("mais de {max_hosts} hosts; reduza a faixa ou aumente --max-hosts"));
+            return Err(format!(
+                "mais de {max_hosts} hosts; reduza a faixa ou aumente --max-hosts"
+            ));
         }
     }
     if excluded_count > 0 {
-        warnings.push(format!("{excluded_count} alvo(s) removido(s) por --exclude-hosts"));
+        warnings.push(format!(
+            "{excluded_count} alvo(s) removido(s) por --exclude-hosts"
+        ));
     }
     Ok((targets, warnings))
 }
@@ -107,7 +120,12 @@ mod tests {
 
     /// Atalho: resolve e devolve só os IPs como texto.
     fn ips(spec: &str) -> Vec<String> {
-        resolve_targets(spec, 1000, &HashSet::new()).unwrap().0.iter().map(|t| t.ip.to_string()).collect()
+        resolve_targets(spec, 1000, &HashSet::new())
+            .unwrap()
+            .0
+            .iter()
+            .map(|t| t.ip.to_string())
+            .collect()
     }
 
     #[test]
@@ -126,7 +144,8 @@ mod tests {
 
     #[test]
     fn entrada_invalida_vira_aviso() {
-        let (targets, warnings) = resolve_targets("10.0.0.1,10.0.0.0/99", 1000, &HashSet::new()).unwrap();
+        let (targets, warnings) =
+            resolve_targets("10.0.0.1,10.0.0.0/99", 1000, &HashSet::new()).unwrap();
         assert_eq!((targets.len(), warnings.len()), (1, 1));
     }
 
@@ -135,7 +154,10 @@ mod tests {
         let (excluded, warnings) = resolve_exclusions("10.0.0.2", 1000);
         assert!(warnings.is_empty());
         let (targets, notes) = resolve_targets("10.0.0.0/30", 1000, &excluded).unwrap();
-        assert_eq!(targets.iter().map(|t| t.ip.to_string()).collect::<Vec<_>>(), ["10.0.0.1"]);
+        assert_eq!(
+            targets.iter().map(|t| t.ip.to_string()).collect::<Vec<_>>(),
+            ["10.0.0.1"]
+        );
         assert!(notes.iter().any(|n| n.contains("1 alvo(s) removido")));
     }
 }
