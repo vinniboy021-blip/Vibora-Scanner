@@ -40,6 +40,14 @@ pub struct PortResult {
     pub online_vulns: Vec<OnlineVuln>,
     /// Preenchido quando a consulta online falhou (lista vazia não significaria "sem CVE").
     pub online_error: Option<String>,
+    /// Módulos do Metasploit encontrados por `module.search` para este serviço (ver
+    /// `src/msf.rs` — experimental, não validado contra um `msfrpcd` real).
+    pub msf_exploits: Vec<crate::msf::MsfExploit>,
+    pub msf_error: Option<String>,
+    /// URL de acompanhamento de uma varredura ativa do Burp disparada contra esta porta
+    /// (ver `src/burp.rs` — experimental, não validado contra uma instância real).
+    pub burp_scan: Option<String>,
+    pub burp_error: Option<String>,
 }
 
 /// Contagem do que NÃO resultou em porta aberta, para o relatório não parecer mais
@@ -330,6 +338,10 @@ fn build_result(
         findings,
         online_vulns: Vec::new(),
         online_error: None,
+        msf_exploits: Vec::new(),
+        msf_error: None,
+        burp_scan: None,
+        burp_error: None,
     }
 }
 

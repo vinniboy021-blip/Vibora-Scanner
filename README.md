@@ -2,7 +2,7 @@
 
 [![Licença: MIT](https://img.shields.io/badge/licença-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021-orange.svg)](Cargo.toml)
-[![Versão](https://img.shields.io/badge/versão-0.8.0-informational.svg)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/versão-0.9.0-informational.svg)](CHANGELOG.md)
 
 **Víbora Scanner** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
@@ -127,6 +127,8 @@ online = true
 | `--rules-file` | Regras de CVE extras, em JSON (veja `fingerprints::CustomRule`) |
 | `--shodan` | Consulta o Shodan sobre cada host encontrado; precisa de `SHODAN_API_KEY` |
 | `--virustotal` | Consulta a reputação de cada host no VirusTotal; precisa de `VIRUSTOTAL_API_KEY` |
+| `--metasploit` | **Experimental.** Busca módulos no Metasploit (`msfrpcd`); precisa de `METASPLOIT_URL`/`_USER`/`_PASS` |
+| `--burp` | **Experimental.** Dispara varredura ativa do Burp em cada porta HTTP(S); precisa de `BURP_URL`/`BURP_API_KEY` |
 | `-f, --format` | `text`, `json`, `markdown` ou `html` |
 | `-o, --output` | Salva o relatório em arquivo em vez de imprimir |
 | `-v, --verbose` | Mostra em stderr os bytes crus de cada probe |
@@ -187,13 +189,16 @@ src/
   `--syn` só cobre IPv4.
 - A GUI não tem autenticação: ela assume que só processos confiáveis da própria máquina
   alcançam a porta em que escuta.
-- `--shodan`/`--virustotal` foram validados contra um servidor local simulando as respostas
-  reais dessas APIs, não contra os serviços de verdade (sem rede liberada para eles no
-  ambiente de desenvolvimento); a interpretação da resposta real pode exigir ajuste. Não
-  foram integrados (por não se aplicarem a um scanner de rede, ou por exigirem uma
-  instância própria rodando que não estava disponível para testar): Semgrep, CVE via MCP
-  (já coberto pelo `--online` contra o NVD real), Burp Suite e Metasploit (ambos via API
-  própria) e as ferramentas de linha de comando do Kali.
+- `--shodan`/`--virustotal`/`--metasploit`/`--burp` foram validados contra um servidor local
+  que imita o formato de resposta documentado de cada API, não contra os serviços/instâncias
+  reais (sem rede liberada para Shodan/VirusTotal, e sem `msfrpcd`/Burp disponíveis no
+  ambiente de desenvolvimento); a interpretação da resposta real pode exigir ajuste — trate
+  `--metasploit` e `--burp` especialmente como **experimentais**. Nenhuma das quatro derruba
+  a varredura inteira se a configuração estiver ausente/errada: o erro fica só na porta
+  afetada. Não foram integrados, por não se aplicarem a um scanner de rede: Semgrep (análise
+  estática de código, sem alvo de rede aqui) e CVE via MCP (já coberto pelo `--online` contra
+  o NVD real); e Kali, por não ser uma API e sim ferramentas de linha de comando que
+  duplicariam o que o próprio Víbora já faz.
 
 ## Testes
 

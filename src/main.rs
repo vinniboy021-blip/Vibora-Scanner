@@ -3,11 +3,13 @@
 // `vibora ... -f json | jq` funcione.
 
 mod arp;
+mod burp;
 mod fingerprints;
 #[cfg(feature = "gui")]
 mod gui;
 mod icmp;
 mod intel;
+mod msf;
 mod pipeline;
 mod probes;
 mod report;
@@ -153,6 +155,18 @@ struct Args {
     #[arg(long)]
     virustotal: bool,
 
+    /// Busca módulos do Metasploit para os serviços encontrados (requer METASPLOIT_URL,
+    /// METASPLOIT_USER, METASPLOIT_PASS no ambiente). EXPERIMENTAL: não validado contra um
+    /// msfrpcd real, veja src/msf.rs.
+    #[arg(long)]
+    metasploit: bool,
+
+    /// Dispara uma varredura ativa do Burp contra cada porta HTTP/HTTPS encontrada (requer
+    /// BURP_URL, BURP_API_KEY no ambiente). EXPERIMENTAL: não validado contra uma instância
+    /// real, veja src/burp.rs.
+    #[arg(long)]
+    burp: bool,
+
     /// Formato do relatório
     #[arg(short, long, value_enum, default_value_t = Format::Text)]
     format: Format,
@@ -197,6 +211,8 @@ fn options_from_args(args: &Args) -> Result<pipeline::ScanOptions, String> {
         nvd_url: args.nvd_url.clone(),
         shodan: args.shodan,
         virustotal: args.virustotal,
+        metasploit: args.metasploit,
+        burp: args.burp,
     })
 }
 

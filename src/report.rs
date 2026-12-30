@@ -141,6 +141,24 @@ fn details(r: &PortResult) -> Vec<String> {
             r.online_vulns.len() - MAX_ONLINE
         ));
     }
+    for m in r.msf_exploits.iter().take(MAX_ONLINE) {
+        lines.push(format!(
+            "Metasploit (experimental): {} ({})",
+            m.fullname,
+            m.rank.as_deref().unwrap_or("rank desconhecido")
+        ));
+    }
+    if let Some(e) = &r.msf_error {
+        lines.push(format!("Metasploit (experimental): erro - {e}"));
+    }
+    if let Some(task_url) = &r.burp_scan {
+        lines.push(format!(
+            "Burp (experimental): varredura ativa disparada, acompanhe em {task_url}"
+        ));
+    }
+    if let Some(e) = &r.burp_error {
+        lines.push(format!("Burp (experimental): erro - {e}"));
+    }
     lines
 }
 

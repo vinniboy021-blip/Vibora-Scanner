@@ -42,6 +42,12 @@ pub struct ScanOptions {
     pub shodan: bool,
     /// Consulta a reputação de cada host no VirusTotal (requer `VIRUSTOTAL_API_KEY`).
     pub virustotal: bool,
+    /// Busca módulos do Metasploit para cada serviço identificado (requer `METASPLOIT_URL`,
+    /// `METASPLOIT_USER`, `METASPLOIT_PASS`). Experimental — veja `src/msf.rs`.
+    pub metasploit: bool,
+    /// Dispara uma varredura ativa do Burp contra cada porta HTTP/HTTPS encontrada (requer
+    /// `BURP_URL`, `BURP_API_KEY`). Experimental — veja `src/burp.rs`.
+    pub burp: bool,
 }
 
 impl Default for ScanOptions {
@@ -68,6 +74,8 @@ impl Default for ScanOptions {
             nvd_url: vulndb::NVD_URL.to_string(),
             shodan: false,
             virustotal: false,
+            metasploit: false,
+            burp: false,
         }
     }
 }
@@ -99,6 +107,8 @@ pub struct PartialScanOptions {
     pub nvd_url: Option<String>,
     pub shodan: bool,
     pub virustotal: bool,
+    pub metasploit: bool,
+    pub burp: bool,
 }
 
 impl PartialScanOptions {
@@ -135,6 +145,8 @@ impl PartialScanOptions {
             nvd_url: self.nvd_url.unwrap_or(defaults.nvd_url),
             shodan: self.shodan,
             virustotal: self.virustotal,
+            metasploit: self.metasploit,
+            burp: self.burp,
         })
     }
 }
@@ -264,7 +276,97 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
         fill_host_intel(&mut report, opts.shodan, opts.virustotal).await?;
     }
 
+    if opts.metasploit {
+        on_progress(
+            "Buscando módulos do Metasploit para os serviços encontrados (experimental)...",
+        );
+        fill_metasploit(&mut report).await;
+    }
+    if opts.burp {
+        on_progress("Disparando varreduras do Burp contra os serviços HTTP(S) encontrados (experimental)...");
+        fill_burp(&mut report).await;
+    }
+
     Ok(report)
+}
+
+/// Lê `METASPLOIT_URL`/`METASPLOIT_USER`/`METASPLOIT_PASS` (e opcionalmente
+/// `METASPLOIT_INSECURE_TLS=1` para aceitar o certificado autoassinado que o `msfrpcd` usa
+/// por padrão) e busca módulos para cada serviço identificado. Veja o aviso de confiança em
+/// `src/msf.rs`: não foi validado contra uma instância real.
+fn metasploit_client() -> Result<crate::msf::MsfClient, String> {
+    let url =
+        std::env::var("METASPLOIT_URL").map_err(|_| "METASPLOIT_URL não definida".to_string())?;
+    let user =
+        std::env::var("METASPLOIT_USER").map_err(|_| "METASPLOIT_USER não definida".to_string())?;
+    let pass =
+        std::env::var("METASPLOIT_PASS").map_err(|_| "METASPLOIT_PASS não definida".to_string())?;
+    let insecure = std::env::var("METASPLOIT_INSECURE_TLS")
+        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    crate::msf::MsfClient::new(url, user, pass, insecure)
+}
+
+/// Nunca aborta a varredura inteira: uma configuração ausente/errada só marca o erro em
+/// cada porta, do mesmo jeito que `fill_host_intel` faz para Shodan/VirusTotal.
+async fn fill_metasploit(report: &mut Report) {
+    let client = match metasploit_client() {
+        Ok(c) => c,
+        Err(e) => {
+            for r in report.ports.iter_mut() {
+                r.msf_error = Some(e.clone());
+            }
+            return;
+        }
+    };
+
+    for r in report.ports.iter_mut() {
+        if r.service == "desconhecido" || r.service.ends_with("(presumido pela porta)") {
+            continue; // sem produto identificado, a busca só traria ruído
+        }
+        let query = r.service.split_whitespace().next().unwrap_or(&r.service);
+        match client.search(query).await {
+            Ok(mods) => r.msf_exploits = mods,
+            Err(e) => r.msf_error = Some(e),
+        }
+    }
+}
+
+fn burp_client() -> Result<crate::burp::BurpClient, String> {
+    let url = std::env::var("BURP_URL").map_err(|_| "BURP_URL não definida".to_string())?;
+    let api_key =
+        std::env::var("BURP_API_KEY").map_err(|_| "BURP_API_KEY não definida".to_string())?;
+    crate::burp::BurpClient::new(url, api_key)
+}
+
+/// Dispara uma varredura ativa contra cada porta identificada como HTTP/HTTPS. Veja o
+/// aviso de confiança em `src/burp.rs`. Nunca aborta a varredura inteira (mesmo motivo de
+/// `fill_metasploit`).
+async fn fill_burp(report: &mut Report) {
+    let client = match burp_client() {
+        Ok(c) => c,
+        Err(e) => {
+            for r in report.ports.iter_mut() {
+                r.burp_error = Some(e.clone());
+            }
+            return;
+        }
+    };
+
+    for r in report.ports.iter_mut() {
+        let scheme = if r.service.to_uppercase().starts_with("HTTPS") {
+            Some("https")
+        } else if r.service.to_uppercase().starts_with("HTTP") {
+            Some("http")
+        } else {
+            None
+        };
+        let Some(scheme) = scheme else { continue };
+        let target_url = format!("{scheme}://{}:{}/", r.ip, r.port);
+        match client.start_scan(&target_url).await {
+            Ok(task_url) => r.burp_scan = Some(task_url),
+            Err(e) => r.burp_error = Some(e),
+        }
+    }
 }
 
 /// Enriquece o relatório com Shodan/VirusTotal para cada IP distinto que apareceu em

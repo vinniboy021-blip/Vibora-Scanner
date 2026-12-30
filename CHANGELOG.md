@@ -2,6 +2,26 @@
 
 Todas as mudanças notáveis do projeto, por versão. Datas no formato AAAA-MM-DD.
 
+## [0.9.0]
+
+### Adicionado (experimental, sem validação ao vivo)
+- `--metasploit`: busca módulos do Metasploit (`module.search` via RPC MessagePack do
+  `msfrpcd`) para cada serviço identificado. Configuração só por ambiente: `METASPLOIT_URL`,
+  `METASPLOIT_USER`, `METASPLOIT_PASS`, e opcionalmente `METASPLOIT_INSECURE_TLS=1` (o
+  `msfrpcd` usa certificado autoassinado por padrão).
+- `--burp`: dispara uma varredura ativa do Burp Suite (API REST) contra cada porta
+  HTTP/HTTPS encontrada e devolve a URL para acompanhar — não espera o resultado, porque uma
+  varredura ativa de verdade leva minutos a horas. Configuração: `BURP_URL`, `BURP_API_KEY`.
+- **Aviso de confiança**: nenhuma das duas integrações pôde ser testada contra uma instância
+  real de `msfrpcd`/Burp neste ambiente de desenvolvimento (nenhuma estava disponível, e os
+  hosts de rede necessários não são universais como os do NVD/Shodan/VirusTotal). Foram
+  testadas: (a) com testes unitários de round-trip da própria codificação/decodificação
+  MessagePack e JSON que o cliente usa; e (b) ao vivo, contra um servidor local escrito só
+  para este teste que imita o formato de resposta documentado de cada API — não contra o
+  software real. Uma configuração ausente/incorreta nunca derruba a varredura inteira: só
+  marca o erro na porta afetada (bug corrigido ainda nesta mesma versão, antes do commit).
+  Veja os avisos completos no topo de `src/msf.rs` e `src/burp.rs`.
+
 ## [0.8.0]
 
 ### Adicionado
