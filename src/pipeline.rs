@@ -300,7 +300,6 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
     Ok(report)
 }
 
-/// `None` se o serviço não for HTTP/HTTPS; senão o esquema a usar na URL.
 /// `None` se a porta não falou HTTP/HTTPS; senão o esquema a usar na URL. Olha o banner (e
 /// não `r.service`) de propósito: quando o produto é identificado, `r.service` vira algo
 /// como "nginx 1.19.10" ou "Apache httpd 2.4.25" — nunca começa com "HTTP"/"HTTPS", mesmo
@@ -329,21 +328,30 @@ fn metasploit_client() -> Result<crate::msf::MsfClient, String> {
     crate::msf::MsfClient::new(url, user, pass, insecure)
 }
 
+fn has_identified_product(service: &str) -> bool {
+    service != "desconhecido" && !service.ends_with("(presumido pela porta)")
+}
+
 /// Nunca aborta a varredura inteira: uma configuração ausente/errada só marca o erro em
-/// cada porta, do mesmo jeito que `fill_host_intel` faz para Shodan/VirusTotal.
+/// cada porta, do mesmo jeito que `fill_host_intel` faz para Shodan/VirusTotal. Só marca o
+/// erro nas portas que a busca realmente tentaria (produto identificado): sem essa
+/// filtragem, um `--metasploit` sem `METASPLOIT_URL` definida espalhava o erro até em
+/// portas SSH/FTP que a busca nunca teria tocado, poluindo o relatório.
 async fn fill_metasploit(report: &mut Report) {
     let client = match metasploit_client() {
         Ok(c) => c,
         Err(e) => {
             for r in report.ports.iter_mut() {
-                r.msf_error = Some(e.clone());
+                if has_identified_product(&r.service) {
+                    r.msf_error = Some(e.clone());
+                }
             }
             return;
         }
     };
 
     for r in report.ports.iter_mut() {
-        if r.service == "desconhecido" || r.service.ends_with("(presumido pela porta)") {
+        if !has_identified_product(&r.service) {
             continue; // sem produto identificado, a busca só traria ruído
         }
         let query = r.service.split_whitespace().next().unwrap_or(&r.service);
@@ -362,14 +370,17 @@ fn burp_client() -> Result<crate::burp::BurpClient, String> {
 }
 
 /// Dispara uma varredura ativa contra cada porta identificada como HTTP/HTTPS. Veja o
-/// aviso de confiança em `src/burp.rs`. Nunca aborta a varredura inteira (mesmo motivo de
-/// `fill_metasploit`).
+/// aviso de confiança em `src/burp.rs`. Nunca aborta a varredura inteira, e só marca o erro
+/// nas portas HTTP/HTTPS (mesmo motivo de `fill_metasploit`: não poluir portas que a
+/// varredura nunca tentaria tocar).
 async fn fill_burp(report: &mut Report) {
     let client = match burp_client() {
         Ok(c) => c,
         Err(e) => {
             for r in report.ports.iter_mut() {
-                r.burp_error = Some(e.clone());
+                if http_scheme(r).is_some() {
+                    r.burp_error = Some(e.clone());
+                }
             }
             return;
         }
@@ -381,7 +392,7 @@ async fn fill_burp(report: &mut Report) {
         };
         let target_url = format!("{scheme}://{}:{}/", r.ip, r.port);
         match client.start_scan(&target_url).await {
-            Ok(task_url) => r.burp_scan = Some(task_url),
+            Ok(task_id) => r.burp_scan = Some(task_id),
             Err(e) => r.burp_error = Some(e),
         }
     }
@@ -395,13 +406,16 @@ fn zap_client() -> Result<crate::zap::ZapClient, String> {
 }
 
 /// Dispara uma varredura ativa do OWASP ZAP contra cada porta identificada como
-/// HTTP/HTTPS. Veja `src/zap.rs`: validado ao vivo contra um ZAP real (`lab/`).
+/// HTTP/HTTPS. Veja `src/zap.rs`: validado ao vivo contra um ZAP real (`lab/`). Mesma
+/// filtragem de erro de `fill_burp`: só marca `zap_error` nas portas HTTP/HTTPS.
 async fn fill_zap(report: &mut Report) {
     let client = match zap_client() {
         Ok(c) => c,
         Err(e) => {
             for r in report.ports.iter_mut() {
-                r.zap_error = Some(e.clone());
+                if http_scheme(r).is_some() {
+                    r.zap_error = Some(e.clone());
+                }
             }
             return;
         }

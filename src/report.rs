@@ -151,9 +151,9 @@ fn details(r: &PortResult) -> Vec<String> {
     if let Some(e) = &r.msf_error {
         lines.push(format!("Metasploit (experimental): erro - {e}"));
     }
-    if let Some(task_url) = &r.burp_scan {
+    if let Some(task_id) = &r.burp_scan {
         lines.push(format!(
-            "Burp (experimental): varredura ativa disparada, acompanhe em {task_url}"
+            "Burp (experimental): varredura ativa disparada (tarefa {task_id}); acompanhe com BurpClient::scan_status, usando BURP_URL/BURP_API_KEY"
         ));
     }
     if let Some(e) = &r.burp_error {

@@ -22,6 +22,20 @@ Todas as mudanças notáveis do projeto, por versão. Datas no formato AAAA-MM-D
   Corrigido para olhar o banner (`HTTP/` no início) e `tls.is_some()`, não o nome do
   serviço; afeta `--burp` e `--zap` igualmente, embora só o segundo tenha podido ser
   reconfirmado ao vivo depois do conserto.
+- **Vazamento de segredo, achado em revisão de código**: `--burp` montava a URL de
+  acompanhamento da varredura (impressa no relatório, inclusive em arquivo salvo com
+  `-o`) a partir do cabeçalho `Location` que o Burp devolve — e esse `Location` carrega a
+  própria chave de API no caminho (`/{api_key}/v0.1/scan/...`), já que é assim que a API do
+  Burp autentica a requisição. Guardar/imprimir essa URL vazava `BURP_API_KEY` para
+  qualquer relatório salvo ou compartilhado, exatamente o que a convenção deste projeto de
+  só aceitar chaves por variável de ambiente existe para evitar. Corrigido: `start_scan`
+  agora extrai e devolve só o identificador da tarefa (o segmento final do caminho, que
+  nunca contém a chave), e `scan_status` remonta a URL completa internamente a partir dele.
+- **Ruído de erro, achado na mesma revisão**: quando `--burp`/`--zap`/`--metasploit` tinham
+  configuração ausente (`BURP_URL`, `ZAP_URL`, `METASPLOIT_URL`, etc. não definidas), o erro
+  era marcado em **toda** porta aberta do relatório, inclusive portas SSH/FTP/MySQL que essas
+  integrações nunca tentariam tocar. Corrigido para marcar o erro só nas portas que a busca
+  de fato teria mirado (HTTP/HTTPS para Burp/ZAP; produto identificado para Metasploit).
 
 ## [0.10.0]
 

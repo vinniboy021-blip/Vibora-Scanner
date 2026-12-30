@@ -51,8 +51,15 @@ impl BurpClient {
         })
     }
 
-    /// Dispara uma varredura ativa contra `target_url` e devolve a URL de acompanhamento
-    /// (o Burp a manda no cabeçalho `Location` da resposta 201).
+    /// Dispara uma varredura ativa contra `target_url` e devolve um identificador de
+    /// acompanhamento (a tarefa criada, extraída do cabeçalho `Location` da resposta 201).
+    ///
+    /// Devolve só o identificador, NUNCA a URL completa: a API do Burp carrega a própria
+    /// chave de API no caminho da requisição (`{base_url}/{api_key}/v0.1/scan`), e o
+    /// `Location` que ela manda de volta reflete esse mesmo caminho — guardar/imprimir essa
+    /// URL vazaria a chave para qualquer relatório salvo (`-o relatorio.html` etc.), que é
+    /// justamente o tipo de exposição que o padrão de chaves só-por-variável-de-ambiente
+    /// deste projeto existe para evitar.
     pub async fn start_scan(&self, target_url: &str) -> Result<String, String> {
         let url = format!("{}/{}/v0.1/scan", self.base_url, self.api_key);
         let response = self
@@ -79,18 +86,22 @@ impl BurpClient {
                 }
             ));
         }
-        location.ok_or_else(|| "Burp aceitou a varredura, mas não devolveu onde acompanhá-la (cabeçalho Location ausente)".to_string())
+        let location = location.ok_or_else(|| "Burp aceitou a varredura, mas não devolveu onde acompanhá-la (cabeçalho Location ausente)".to_string())?;
+        task_id_from_location(&location)
+            .ok_or_else(|| "Burp devolveu um Location em formato inesperado".to_string())
     }
 
-    /// Consulta o andamento/achados de uma varredura já disparada (URL devolvida por
-    /// `start_scan`). Não bloqueia esperando terminar: é só uma foto do momento.
+    /// Consulta o andamento/achados de uma varredura já disparada (identificador devolvido
+    /// por `start_scan`). Não bloqueia esperando terminar: é só uma foto do momento.
     ///
     /// O Víbora não chama isto sozinho (uma varredura ativa do Burp leva minutos a horas,
     /// longe demais para esperar numa execução da CLI): fica pronto para quem quiser
-    /// consultar depois, manualmente, com a URL que `start_scan` devolveu.
+    /// consultar depois, manualmente, com o identificador que `start_scan` devolveu. A URL
+    /// completa (com a chave de API) é remontada aqui dentro, nunca exposta fora do cliente.
     #[allow(dead_code)]
-    pub async fn scan_status(&self, scan_task_url: &str) -> Result<BurpScanStatus, String> {
-        let response = self.http.get(scan_task_url).send().await.map_err(|e| {
+    pub async fn scan_status(&self, task_id: &str) -> Result<BurpScanStatus, String> {
+        let url = format!("{}/{}/v0.1/scan/{}", self.base_url, self.api_key, task_id);
+        let response = self.http.get(&url).send().await.map_err(|e| {
             format!(
                 "falha ao consultar a varredura no Burp: {}",
                 short_error(&e)
@@ -100,6 +111,20 @@ impl BurpClient {
             return Err(format!("Burp respondeu {}", response.status()));
         }
         parse_scan_status(&response.text().await.map_err(|e| short_error(&e))?)
+    }
+}
+
+/// Extrai o identificador da tarefa do `Location` devolvido pelo Burp — o último segmento
+/// do caminho, ex. "0" em "/{api_key}/v0.1/scan/0" (relativo, como o RFC 7231 permite) ou
+/// "https://host/{api_key}/v0.1/scan/0" (absoluto). Em ambos os casos, o identificador em
+/// si (o segmento final) nunca contém a chave de API, que fica sempre antes de "v0.1/scan/".
+fn task_id_from_location(location: &str) -> Option<String> {
+    let (_, rest) = location.rsplit_once("/v0.1/scan/")?;
+    let id = rest.trim_matches('/');
+    if id.is_empty() {
+        None
+    } else {
+        Some(id.to_string())
     }
 }
 
@@ -180,5 +205,23 @@ mod tests {
     #[test]
     fn resposta_invalida_e_erro() {
         assert!(parse_scan_status("não é json").is_err());
+    }
+
+    #[test]
+    fn extrai_id_de_location_relativo_sem_vazar_a_chave() {
+        let id = task_id_from_location("/segredo123/v0.1/scan/0").unwrap();
+        assert_eq!(id, "0");
+        assert!(!id.contains("segredo123"));
+    }
+
+    #[test]
+    fn extrai_id_de_location_absoluto() {
+        let id = task_id_from_location("https://burp.local/segredo123/v0.1/scan/42").unwrap();
+        assert_eq!(id, "42");
+    }
+
+    #[test]
+    fn location_sem_o_caminho_esperado_e_erro() {
+        assert!(task_id_from_location("https://burp.local/algo-inesperado").is_none());
     }
 }

@@ -44,8 +44,9 @@ pub struct PortResult {
     /// `src/msf.rs` — experimental, não validado contra um `msfrpcd` real).
     pub msf_exploits: Vec<crate::msf::MsfExploit>,
     pub msf_error: Option<String>,
-    /// URL de acompanhamento de uma varredura ativa do Burp disparada contra esta porta
-    /// (ver `src/burp.rs` — experimental, não validado contra uma instância real).
+    /// Identificador (não a URL completa, que conteria a chave de API — ver
+    /// `src/burp.rs::task_id_from_location`) de uma varredura ativa do Burp disparada
+    /// contra esta porta (experimental, não validado contra uma instância real).
     pub burp_scan: Option<String>,
     pub burp_error: Option<String>,
     /// URL de acompanhamento de uma varredura ativa do OWASP ZAP disparada contra esta
