@@ -29,11 +29,13 @@ docker compose ps   # espera todos ficarem "healthy"/"running"
 | `http-tls` | 8443 | Inspeção de TLS: CN, emissor, autoassinado **e expirado** |
 | `dvwa` | 8081 | Alvo HTTP maior, para varredura de portas/caminhos em geral |
 | `smb` (Samba) | 445, 139 | Banner SMB (o Samba moderno não fala SMBv1 por padrão: não espere o achado específico de SMBv1 aqui) |
-| `metasploit` (`msfrpcd`) | 55553 | **`--metasploit` contra uma instância real** (não o servidor de testes usado durante o desenvolvimento) |
+| `metasploit` (`msfrpcd`) | 55553 | **`--metasploit` contra uma instância real** |
+| `zap` (OWASP ZAP) | 8090 (host) | **`--zap` contra uma instância real** |
 
 Não há serviço de **Burp Suite**: é software comercial, sem imagem oficial redistribuível.
 Para testar `--burp`, aponte `BURP_URL`/`BURP_API_KEY` para uma instância sua, com a API
-REST ligada nas configurações do Burp.
+REST ligada nas configurações do Burp. O `--zap` acima cumpre o mesmo papel (varredura
+ativa contra uma porta HTTP/HTTPS) com um scanner open-source de verdade.
 
 ## Rodando o Víbora contra o laboratório
 
@@ -55,6 +57,10 @@ cargo build --release
 METASPLOIT_URL=https://127.0.0.1:55553/api/ \
 METASPLOIT_USER=msf METASPLOIT_PASS=labsenha123 METASPLOIT_INSECURE_TLS=1 \
 ./target/release/vibora 127.0.0.1 -p 3306 --no-os --metasploit
+
+# ZAP de verdade, contra a própria nginx do laboratório
+ZAP_URL=http://127.0.0.1:8090 ZAP_API_KEY=labsenha123 \
+./target/release/vibora 127.0.0.1 -p 8080 --no-os --zap
 
 # Pela GUI
 ./target/release/vibora --gui

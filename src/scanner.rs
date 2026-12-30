@@ -48,6 +48,10 @@ pub struct PortResult {
     /// (ver `src/burp.rs` — experimental, não validado contra uma instância real).
     pub burp_scan: Option<String>,
     pub burp_error: Option<String>,
+    /// URL de acompanhamento de uma varredura ativa do OWASP ZAP disparada contra esta
+    /// porta (ver `src/zap.rs` — validado ao vivo contra um ZAP real, veja `lab/`).
+    pub zap_scan: Option<String>,
+    pub zap_error: Option<String>,
 }
 
 /// Contagem do que NÃO resultou em porta aberta, para o relatório não parecer mais
@@ -342,6 +346,8 @@ fn build_result(
         msf_error: None,
         burp_scan: None,
         burp_error: None,
+        zap_scan: None,
+        zap_error: None,
     }
 }
 

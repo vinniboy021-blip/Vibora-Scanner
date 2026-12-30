@@ -18,6 +18,7 @@ mod synscan;
 mod targets;
 mod tls_probe;
 mod vulndb;
+mod zap;
 
 use std::process::ExitCode;
 
@@ -167,6 +168,12 @@ struct Args {
     #[arg(long)]
     burp: bool,
 
+    /// Dispara uma varredura ativa do OWASP ZAP contra cada porta HTTP/HTTPS encontrada
+    /// (requer ZAP_URL, ZAP_API_KEY no ambiente). Validado ao vivo contra um ZAP real,
+    /// veja src/zap.rs e lab/.
+    #[arg(long)]
+    zap: bool,
+
     /// Formato do relatório
     #[arg(short, long, value_enum, default_value_t = Format::Text)]
     format: Format,
@@ -213,6 +220,7 @@ fn options_from_args(args: &Args) -> Result<pipeline::ScanOptions, String> {
         virustotal: args.virustotal,
         metasploit: args.metasploit,
         burp: args.burp,
+        zap: args.zap,
     })
 }
 

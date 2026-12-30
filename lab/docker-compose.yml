@@ -16,6 +16,11 @@
 # Não há serviço de Burp Suite aqui: é software comercial, sem imagem oficial redistribuível
 # para compor num lab público. Para testar --burp, aponte BURP_URL/BURP_API_KEY para uma
 # instância sua, com a API REST ligada nas configurações do Burp.
+#
+# O serviço "zap" sobe um OWASP ZAP real (validado ao vivo durante o desenvolvimento), que
+# cumpre o mesmo papel do --burp contra um scanner open-source:
+#   ZAP_URL=http://127.0.0.1:8090 ZAP_API_KEY=labsenha123 \
+#   ../target/release/vibora 127.0.0.1 -p 8080 --no-os --zap
 
 services:
   ftp:
@@ -95,3 +100,26 @@ services:
     command: ["./msfrpcd", "-a", "0.0.0.0", "-p", "55553", "-U", "msf", "-P", "labsenha123", "-f"]
     ports:
       - "127.0.0.1:55553:55553"
+
+  zap:
+    image: zaproxy/zap-stable
+    container_name: vibora-lab-zap
+    # network_mode: host (só Linux) em vez de "ports": o ZAP precisa alcançar os OUTROS
+    # serviços deste compose, e eles só expõem suas portas em 127.0.0.1 do host — com rede
+    # isolada por padrão do Docker, o "127.0.0.1" visto de dentro de um container é o
+    # próprio container, não o host. Compartilhando a rede do host, o ZAP enxerga
+    # 127.0.0.1:8080 etc. exatamente como o Víbora enxerga.
+    network_mode: host
+    command:
+      - zap.sh
+      - -daemon
+      - -port
+      - "8090"
+      - -host
+      - "127.0.0.1"
+      - -config
+      - api.addrs.addr.name=.*
+      - -config
+      - api.addrs.addr.regex=true
+      - -config
+      - api.key=labsenha123

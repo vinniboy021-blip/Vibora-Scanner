@@ -2,6 +2,27 @@
 
 Todas as mudanças notáveis do projeto, por versão. Datas no formato AAAA-MM-DD.
 
+## [0.11.0]
+
+### Adicionado
+- `--zap`: dispara uma varredura ativa do OWASP ZAP contra cada porta HTTP/HTTPS
+  encontrada (requer `ZAP_URL`, `ZAP_API_KEY`). Cumpre o mesmo papel do `--burp`, mas contra
+  um scanner open-source de verdade — **validado ao vivo** contra um ZAP real (imagem
+  `zaproxy/zap-stable`, agora também em `lab/docker-compose.yml`), chamada real de
+  `accessUrl`/`ascan`/`status`/`alerts` e formato de resposta conferido contra a API real
+  (2.17.1), não só pela documentação.
+
+### Corrigido
+- **Bug real, achado testando `--zap` ao vivo**: a checagem interna de "esta porta fala
+  HTTP(S)?" olhava `r.service` (o nome do serviço já identificado), que vira algo como
+  "nginx 1.19.10" ou "Apache httpd 2.4.25" quando o produto é reconhecido — nunca começa
+  com "HTTP"/"HTTPS", mesmo sendo claramente um servidor HTTP. Isso fazia `--burp`/`--zap`
+  nunca disparar contra nenhum servidor web cujo produto o Víbora já tivesse identificado
+  (ou seja, a maioria dos casos reais) — só contra portas HTTP sem produto reconhecido.
+  Corrigido para olhar o banner (`HTTP/` no início) e `tls.is_some()`, não o nome do
+  serviço; afeta `--burp` e `--zap` igualmente, embora só o segundo tenha podido ser
+  reconfirmado ao vivo depois do conserto.
+
 ## [0.10.0]
 
 ### Adicionado

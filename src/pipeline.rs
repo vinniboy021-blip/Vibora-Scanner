@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::scanner::{self, DiscoverKind, Pacer, Report, ScanConfig};
+use crate::scanner::{self, DiscoverKind, Pacer, PortResult, Report, ScanConfig};
 use crate::synscan::SynScanner;
 use crate::{fingerprints, intel, targets, vulndb};
 
@@ -48,6 +48,9 @@ pub struct ScanOptions {
     /// Dispara uma varredura ativa do Burp contra cada porta HTTP/HTTPS encontrada (requer
     /// `BURP_URL`, `BURP_API_KEY`). Experimental — veja `src/burp.rs`.
     pub burp: bool,
+    /// Dispara uma varredura ativa do OWASP ZAP contra cada porta HTTP/HTTPS encontrada
+    /// (requer `ZAP_URL`, `ZAP_API_KEY`). Validado ao vivo — veja `src/zap.rs` e `lab/`.
+    pub zap: bool,
 }
 
 impl Default for ScanOptions {
@@ -76,6 +79,7 @@ impl Default for ScanOptions {
             virustotal: false,
             metasploit: false,
             burp: false,
+            zap: false,
         }
     }
 }
@@ -109,6 +113,7 @@ pub struct PartialScanOptions {
     pub virustotal: bool,
     pub metasploit: bool,
     pub burp: bool,
+    pub zap: bool,
 }
 
 impl PartialScanOptions {
@@ -147,6 +152,7 @@ impl PartialScanOptions {
             virustotal: self.virustotal,
             metasploit: self.metasploit,
             burp: self.burp,
+            zap: self.zap,
         })
     }
 }
@@ -286,8 +292,25 @@ pub async fn execute(opts: ScanOptions, on_progress: impl Fn(&str)) -> Result<Re
         on_progress("Disparando varreduras do Burp contra os serviços HTTP(S) encontrados (experimental)...");
         fill_burp(&mut report).await;
     }
+    if opts.zap {
+        on_progress("Disparando varreduras do OWASP ZAP contra os serviços HTTP(S) encontrados...");
+        fill_zap(&mut report).await;
+    }
 
     Ok(report)
+}
+
+/// `None` se o serviço não for HTTP/HTTPS; senão o esquema a usar na URL.
+/// `None` se a porta não falou HTTP/HTTPS; senão o esquema a usar na URL. Olha o banner (e
+/// não `r.service`) de propósito: quando o produto é identificado, `r.service` vira algo
+/// como "nginx 1.19.10" ou "Apache httpd 2.4.25" — nunca começa com "HTTP"/"HTTPS", mesmo
+/// sendo claramente HTTP (bug encontrado ao testar --zap ao vivo contra o laboratório: nunca
+/// disparava para nenhum servidor web cujo produto o Víbora já tivesse reconhecido).
+fn http_scheme(r: &PortResult) -> Option<&'static str> {
+    if !r.banner.as_deref().is_some_and(|b| b.starts_with("HTTP/")) {
+        return None;
+    }
+    Some(if r.tls.is_some() { "https" } else { "http" })
 }
 
 /// Lê `METASPLOIT_URL`/`METASPLOIT_USER`/`METASPLOIT_PASS` (e opcionalmente
@@ -353,18 +376,45 @@ async fn fill_burp(report: &mut Report) {
     };
 
     for r in report.ports.iter_mut() {
-        let scheme = if r.service.to_uppercase().starts_with("HTTPS") {
-            Some("https")
-        } else if r.service.to_uppercase().starts_with("HTTP") {
-            Some("http")
-        } else {
-            None
+        let Some(scheme) = http_scheme(r) else {
+            continue;
         };
-        let Some(scheme) = scheme else { continue };
         let target_url = format!("{scheme}://{}:{}/", r.ip, r.port);
         match client.start_scan(&target_url).await {
             Ok(task_url) => r.burp_scan = Some(task_url),
             Err(e) => r.burp_error = Some(e),
+        }
+    }
+}
+
+fn zap_client() -> Result<crate::zap::ZapClient, String> {
+    let url = std::env::var("ZAP_URL").map_err(|_| "ZAP_URL não definida".to_string())?;
+    let api_key =
+        std::env::var("ZAP_API_KEY").map_err(|_| "ZAP_API_KEY não definida".to_string())?;
+    crate::zap::ZapClient::new(url, api_key)
+}
+
+/// Dispara uma varredura ativa do OWASP ZAP contra cada porta identificada como
+/// HTTP/HTTPS. Veja `src/zap.rs`: validado ao vivo contra um ZAP real (`lab/`).
+async fn fill_zap(report: &mut Report) {
+    let client = match zap_client() {
+        Ok(c) => c,
+        Err(e) => {
+            for r in report.ports.iter_mut() {
+                r.zap_error = Some(e.clone());
+            }
+            return;
+        }
+    };
+
+    for r in report.ports.iter_mut() {
+        let Some(scheme) = http_scheme(r) else {
+            continue;
+        };
+        let target_url = format!("{scheme}://{}:{}/", r.ip, r.port);
+        match client.start_scan(&target_url).await {
+            Ok(status_url) => r.zap_scan = Some(status_url),
+            Err(e) => r.zap_error = Some(e),
         }
     }
 }

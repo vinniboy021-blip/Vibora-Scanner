@@ -1,6 +1,6 @@
 [package]
 name = "vibora"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "Scanner de rede para pentest: descoberta de hosts, varredura de portas, identificação de serviços, TLS, CVEs por versão e GUI web local"
 license = "MIT"

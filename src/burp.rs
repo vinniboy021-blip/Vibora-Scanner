@@ -4,9 +4,14 @@
 //
 // ⚠️ AVISO DE CONFIANÇA: escrito a partir da documentação pública da API do Burp, de
 // memória — NÃO havia uma instância do Burp com a API ligada neste ambiente de
-// desenvolvimento para testar contra o serviço real. Só foi validado que o código compila
-// e que o parser abaixo lê corretamente o formato de resposta documentado; trate como
-// experimental e desligado por padrão (`--burp`).
+// desenvolvimento para testar contra o serviço real, e não há como ter: é software
+// comercial, sem imagem redistribuível para um laboratório público. Só foi validado que o
+// código compila e que o parser abaixo lê corretamente o formato de resposta documentado;
+// trate como experimental e desligado por padrão (`--burp`).
+//
+// Quem quer o mesmo recurso (disparar uma varredura ativa contra uma porta HTTP(S)
+// encontrada) com uma validação ao vivo de verdade: veja `--zap`/`src/zap.rs`, que faz o
+// mesmo contra o OWASP ZAP (open-source, testado de verdade contra uma instância real).
 //
 // Por desenho da própria API do Burp, isto só DISPARA a varredura e devolve onde
 // acompanhá-la — uma varredura ativa de verdade leva minutos a horas, então o Víbora não

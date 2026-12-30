@@ -2,7 +2,7 @@
 
 [![Licença: MIT](https://img.shields.io/badge/licença-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-edition%202021-orange.svg)](Cargo.toml)
-[![Versão](https://img.shields.io/badge/versão-0.10.0-informational.svg)](CHANGELOG.md)
+[![Versão](https://img.shields.io/badge/versão-0.11.0-informational.svg)](CHANGELOG.md)
 
 **Víbora Scanner** é um scanner de rede para pentest e segurança ofensiva, escrito em Rust: descoberta de hosts,
 varredura de portas TCP/UDP, identificação de serviços e versões, inspeção de TLS,
@@ -128,7 +128,8 @@ online = true
 | `--shodan` | Consulta o Shodan sobre cada host encontrado; precisa de `SHODAN_API_KEY` |
 | `--virustotal` | Consulta a reputação de cada host no VirusTotal; precisa de `VIRUSTOTAL_API_KEY` |
 | `--metasploit` | **Experimental.** Busca módulos no Metasploit (`msfrpcd`); precisa de `METASPLOIT_URL`/`_USER`/`_PASS` |
-| `--burp` | **Experimental.** Dispara varredura ativa do Burp em cada porta HTTP(S); precisa de `BURP_URL`/`BURP_API_KEY` |
+| `--burp` | **Experimental, sem validação ao vivo.** Dispara varredura ativa do Burp em cada porta HTTP(S); precisa de `BURP_URL`/`BURP_API_KEY` |
+| `--zap` | Dispara varredura ativa do OWASP ZAP em cada porta HTTP(S); precisa de `ZAP_URL`/`ZAP_API_KEY` |
 | `-f, --format` | `text`, `json`, `markdown` ou `html` |
 | `-o, --output` | Salva o relatório em arquivo em vez de imprimir |
 | `-v, --verbose` | Mostra em stderr os bytes crus de cada probe |
@@ -192,14 +193,17 @@ src/
 - `--shodan`/`--virustotal` foram validados só contra um servidor local que imita o formato
   de resposta documentado de cada API, não contra os serviços reais (sem rede liberada para
   eles neste ambiente de desenvolvimento); a interpretação da resposta real pode exigir
-  ajuste. `--metasploit` já foi validado ao vivo contra um `msfrpcd` de verdade (veja
-  `lab/`) — essa validação pegou e corrigiu um bug real de codificação (o `msfrpcd` usa
-  MessagePack "bin" para texto, não "str"). `--burp` continua **só validado por
-  documentação**, sem uma instância real disponível para testar (é software comercial, sem
-  imagem redistribuível para o laboratório). Nenhuma das quatro derruba a varredura inteira
-  se a configuração estiver ausente/errada: o erro fica só na porta afetada. Não foram
-  integrados, por não se aplicarem a um scanner de rede: Semgrep (análise estática de
-  código, sem alvo de rede aqui) e CVE via MCP (já coberto pelo `--online` contra
+  ajuste. `--metasploit` e `--zap` já foram validados ao vivo contra um `msfrpcd` e um ZAP
+  de verdade (veja `lab/`) — essas validações pegaram e corrigiram dois bugs reais: o
+  `msfrpcd` codifica texto como MessagePack "bin", não "str"; e a checagem de "é HTTP(S)?"
+  olhava o nome do serviço (`r.service`), que vira "nginx 1.19.10" quando o produto é
+  identificado e por isso nunca batia — `--burp` tinha exatamente o mesmo segundo bug,
+  corrigido ao mesmo tempo, embora sem uma instância real para confirmar o restante do
+  fluxo. `--burp` continua **sem validação ao vivo possível**: é software comercial, sem
+  imagem redistribuível para o laboratório. Nenhuma dessas cinco integrações derruba a
+  varredura inteira se a configuração estiver ausente/errada: o erro fica só na porta
+  afetada. Não foram integrados, por não se aplicarem a um scanner de rede: Semgrep (análise
+  estática de código, sem alvo de rede aqui) e CVE via MCP (já coberto pelo `--online` contra
   o NVD real); e Kali, por não ser uma API e sim ferramentas de linha de comando que
   duplicariam o que o próprio Víbora já faz.
 

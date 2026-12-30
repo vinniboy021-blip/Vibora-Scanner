@@ -159,6 +159,14 @@ fn details(r: &PortResult) -> Vec<String> {
     if let Some(e) = &r.burp_error {
         lines.push(format!("Burp (experimental): erro - {e}"));
     }
+    if let Some(status_url) = &r.zap_scan {
+        lines.push(format!(
+            "OWASP ZAP: varredura ativa disparada, acompanhe em {status_url}"
+        ));
+    }
+    if let Some(e) = &r.zap_error {
+        lines.push(format!("OWASP ZAP: erro - {e}"));
+    }
     lines
 }
 
