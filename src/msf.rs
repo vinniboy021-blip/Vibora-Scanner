@@ -1,16 +1,15 @@
 // Cliente mínimo do RPC do Metasploit (msfrpcd), para buscar módulos de exploit que casem
 // com um produto/versão já identificado pelo Víbora.
 //
-// ⚠️ AVISO DE CONFIANÇA: este cliente foi escrito a partir da documentação/especificação do
-// protocolo MessagePack-RPC do Metasploit, de memória — NÃO havia um `msfrpcd` disponível
-// neste ambiente de desenvolvimento para testar contra uma instância real. Só foi validado:
-// (a) que a codificação/decodificação MessagePack das próprias mensagens que este módulo
-// monta e espera é internamente consistente (testes unitários de round-trip, abaixo); e
-// (b) que o código compila e segue o formato de requisição/resposta documentado (chamada
-// como array posicional `[método, token, ...args]`, resposta como mapa com chaves string).
-// NÃO é garantido que bata com o comportamento exato de uma versão real do `msfrpcd` —
-// trate como experimental e--desligado por padrão (`--metasploit`) --e valide num laboratório
-// antes de confiar no resultado.
+// ATUALIZAÇÃO: validado ao vivo contra um `msfrpcd` real (imagem
+// `metasploitframework/metasploit-framework`, veja `lab/docker-compose.yml`), login e
+// `module.search` funcionando ponta a ponta, inclusive achando o módulo
+// `exploit/unix/ftp/vsftpd_234_backdoor` para um vsftpd 2.3.x/3.x de teste. Esse teste ao
+// vivo pegou um bug real que a validação só por documentação/round-trip não tinha visto: o
+// `msfrpcd` codifica texto (chaves e valores) como MessagePack "bin" (formato cru legado),
+// não como "str" — corrigido em `as_text()`/`map_get()` abaixo, com teste de regressão.
+// Ainda assim, trate como experimental: foi validado contra uma versão/imagem específica,
+// não contra "o protocolo" em geral — outra versão do `msfrpcd` pode se comportar diferente.
 
 use std::time::Duration;
 
@@ -89,11 +88,21 @@ impl MsfClient {
             .map_err(|e| format!("resposta MessagePack inválida: {e}"))
     }
 
+    /// O `msfrpcd` real codifica texto como MessagePack "bin" (formato cru legado), não
+    /// como "str" — `Value::as_str()` sozinho não enxerga isso. Aceita os dois formatos.
+    fn as_text(value: &Value) -> Option<&str> {
+        match value {
+            Value::String(s) => s.as_str(),
+            Value::Binary(b) => std::str::from_utf8(b).ok(),
+            _ => None,
+        }
+    }
+
     fn map_get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
         value
             .as_map()?
             .iter()
-            .find(|(k, _)| k.as_str() == Some(key))
+            .find(|(k, _)| Self::as_text(k) == Some(key))
             .map(|(_, v)| v)
     }
 
@@ -113,12 +122,12 @@ impl MsfClient {
             .await?;
         if let Some(Value::Boolean(true)) = Self::map_get(&reply, "error") {
             let msg = Self::map_get(&reply, "error_message")
-                .and_then(|v| v.as_str())
+                .and_then(Self::as_text)
                 .unwrap_or("login recusado");
             return Err(format!("login no Metasploit RPC falhou: {msg}"));
         }
         let token = Self::map_get(&reply, "token")
-            .and_then(|v| v.as_str())
+            .and_then(Self::as_text)
             .ok_or("resposta de login sem token")?
             .to_string();
         *self.token.lock().await = Some(token.clone());
@@ -138,7 +147,7 @@ impl MsfClient {
             .await?;
         if let Some(Value::Boolean(true)) = Self::map_get(&reply, "error") {
             let msg = Self::map_get(&reply, "error_message")
-                .and_then(|v| v.as_str())
+                .and_then(Self::as_text)
                 .unwrap_or("busca recusada");
             return Err(format!("module.search falhou: {msg}"));
         }
@@ -154,7 +163,7 @@ fn parse_search_results(value: &Value) -> Result<Vec<MsfExploit>, String> {
     for entry in entries {
         let get = |k: &str| {
             MsfClient::map_get(entry, k)
-                .and_then(|v| v.as_str())
+                .and_then(MsfClient::as_text)
                 .map(str::to_string)
         };
         if let Some(fullname) = get("fullname") {
@@ -171,6 +180,22 @@ fn parse_search_results(value: &Value) -> Result<Vec<MsfExploit>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regressão: um `msfrpcd` real (testado ao vivo contra o laboratório em `lab/`)
+    /// codifica chaves e valores de texto como MessagePack "bin" (formato cru legado), não
+    /// como "str" — as fixtures acima, escritas à mão com `Value::from("...")`, geram "str"
+    /// e por isso não pegaram esse caso sozinhas.
+    #[test]
+    fn le_texto_codificado_como_bin_nao_so_como_str() {
+        let reply = Value::Map(vec![(
+            Value::Binary(b"token".to_vec()),
+            Value::Binary(b"TEMPabc123".to_vec()),
+        )]);
+        assert_eq!(
+            MsfClient::map_get(&reply, "token").and_then(MsfClient::as_text),
+            Some("TEMPabc123")
+        );
+    }
 
     /// Garante que nosso próprio parser lê o formato de resposta que esperamos do
     /// `module.search` (lista de mapas com fullname/rank/disclosure_date) — não é uma

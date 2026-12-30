@@ -1,0 +1,97 @@
+# Laboratório local para testar o Víbora contra serviços de verdade, sem precisar de
+# nenhum alvo externo. TUDO AQUI É INTENCIONALMENTE INSEGURO (senhas fracas, sem
+# autenticação, versões antigas) — nunca exponha essas portas fora de 127.0.0.1, e nunca
+# rode isto numa rede compartilhada.
+#
+# Uso:
+#   cd lab && docker compose up -d
+#   ../target/release/vibora 127.0.0.1 -p 21,22,443,3306,6379,8080,8081,8443 --online
+#   docker compose down -v
+#
+# O serviço "metasploit" sobe um msfrpcd de verdade, para testar --metasploit contra uma
+# instância real (não o servidor local que simula a API usado durante o desenvolvimento):
+#   METASPLOIT_URL=https://127.0.0.1:55553/api/ METASPLOIT_USER=msf METASPLOIT_PASS=labsenha123 \
+#   METASPLOIT_INSECURE_TLS=1 ../target/release/vibora 127.0.0.1 -p 3306 --metasploit
+#
+# Não há serviço de Burp Suite aqui: é software comercial, sem imagem oficial redistribuível
+# para compor num lab público. Para testar --burp, aponte BURP_URL/BURP_API_KEY para uma
+# instância sua, com a API REST ligada nas configurações do Burp.
+
+services:
+  ftp:
+    image: fauria/vsftpd
+    container_name: vibora-lab-ftp
+    environment:
+      FTP_USER: lab
+      FTP_PASS: labsenha123
+      PASV_ADDRESS: 127.0.0.1
+    ports:
+      - "127.0.0.1:21:21"
+      - "127.0.0.1:21100-21110:21100-21110"
+
+  ssh:
+    image: linuxserver/openssh-server
+    container_name: vibora-lab-ssh
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      PASSWORD_ACCESS: "true"
+      USER_NAME: lab
+      USER_PASSWORD: labsenha123
+    ports:
+      - "127.0.0.1:2222:2222"
+
+  mysql:
+    image: mysql:5.7
+    container_name: vibora-lab-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: labsenha123
+      MYSQL_DATABASE: lab
+    ports:
+      - "127.0.0.1:3306:3306"
+
+  redis:
+    image: redis:6.2-alpine
+    container_name: vibora-lab-redis
+    # Sem senha e sem modo protegido de propósito: demonstra o achado "Redis acessível
+    # sem autenticação" que src/probes.rs já detecta.
+    command: ["redis-server", "--protected-mode", "no", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  http-plain:
+    image: nginx:1.19-alpine
+    container_name: vibora-lab-http
+    # Versão antiga de propósito: alvo para --online correlacionar CVEs reais por versão.
+    ports:
+      - "127.0.0.1:8080:80"
+
+  http-tls:
+    build: ./tls
+    container_name: vibora-lab-https
+    ports:
+      - "127.0.0.1:8443:443"
+
+  dvwa:
+    image: vulnerables/web-dvwa
+    container_name: vibora-lab-dvwa
+    ports:
+      - "127.0.0.1:8081:80"
+
+  smb:
+    image: dperson/samba
+    container_name: vibora-lab-smb
+    command: ["-u", "lab;labsenha123", "-s", "publico;/share;yes;no;no;lab", "-p"]
+    ports:
+      - "127.0.0.1:445:445"
+      - "127.0.0.1:139:139"
+
+  metasploit:
+    image: metasploitframework/metasploit-framework
+    container_name: vibora-lab-msf
+    # msfrpcd sobe com TLS autoassinado por padrão (por isso --metasploit precisa de
+    # METASPLOIT_INSECURE_TLS=1 para falar com ele). -a 0.0.0.0 para aceitar fora do
+    # próprio container; -U/-P são usuário/senha do RPC, não do sistema.
+    command: ["./msfrpcd", "-a", "0.0.0.0", "-p", "55553", "-U", "msf", "-P", "labsenha123", "-f"]
+    ports:
+      - "127.0.0.1:55553:55553"

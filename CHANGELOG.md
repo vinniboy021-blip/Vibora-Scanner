@@ -2,6 +2,24 @@
 
 Todas as mudanças notáveis do projeto, por versão. Datas no formato AAAA-MM-DD.
 
+## [0.10.0]
+
+### Adicionado
+- `lab/`: laboratório Docker Compose com serviços de propósito inseguros (vsftpd, OpenSSH,
+  MySQL 5.7, Redis sem autenticação, nginx antigo, nginx com TLS autoassinado e já
+  expirado, DVWA, Samba e um `msfrpcd` real) para testar o Víbora contra alvos de verdade,
+  sem precisar de nenhum host externo.
+
+### Corrigido
+- `--metasploit`: validado ao vivo pela primeira vez contra um `msfrpcd` real (rodando no
+  laboratório acima), o que revelou um bug genuíno não visto pelos testes unitários/de
+  documentação: o `msfrpcd` codifica texto (chaves e valores de mapas) como MessagePack
+  "bin" (formato cru legado), não como "str" — o cliente só reconhecia o segundo e por isso
+  todo login/busca falhava com "resposta sem token". Corrigido, com teste de regressão.
+  `--metasploit` deixa de ser só "validado por documentação" e passa a ter uma validação
+  ao vivo real (contra essa imagem específica); `--burp` continua só por documentação, por
+  não haver imagem redistribuível do Burp Suite para compor um laboratório público.
+
 ## [0.9.0]
 
 ### Adicionado (experimental, sem validação ao vivo)
